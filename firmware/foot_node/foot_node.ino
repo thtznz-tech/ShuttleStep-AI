@@ -284,6 +284,10 @@ static void onEspNowSent(const uint8_t* macAddr, esp_now_send_status_t status) {
 static bool initEspNow() {
   WiFi.mode(WIFI_STA);
   WiFi.disconnect();
+  WiFi.setSleep(false);
+#ifdef ESPNOW_TX_POWER
+  WiFi.setTxPower(ESPNOW_TX_POWER);
+#endif
   delay(10);
 
   esp_err_t chErr = esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);

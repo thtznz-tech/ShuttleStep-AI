@@ -22,18 +22,38 @@ interface BoardSpec {
 
 const BOARDS: BoardSpec[] = [
   {
+    id: "c3_supermini",
+    name: "ESP32-C3 SuperMini（雙腳節點預設）",
+    macro: "BOARD_ESP32C3_SUPERMINI",
+    sda: "GPIO 4",
+    scl: "GPIO 5",
+    led: "GPIO 8 (低電位亮)",
+    cdcFlag: "Enabled",
+    note: "已避開 GPIO 8 內建 LED 衝突改接 GPIO 4/5，並預設 WIFI_POWER_8_5dBm 與關閉 Wi-Fi 省電避免斷線。",
+  },
+  {
+    id: "wroom32",
+    name: "ESP32-WROOM-32 DevKit（USB 接收端預設）",
+    macro: "BOARD_ESP32_WROOM32",
+    sda: "GPIO 21",
+    scl: "GPIO 22",
+    led: "GPIO 2 (高電位亮)",
+    cdcFlag: "不適用 (CP2102/CH340 晶片)",
+    note: "當作接收端免接 MPU6050，韌體已擴充 UART0 TX 緩衝至 2048 bytes 避免 B,... 批次封包丟失。",
+  },
+  {
     id: "xiao_c3",
-    name: "Seeed XIAO ESP32-C3（推薦）",
+    name: "Seeed XIAO ESP32-C3（選配）",
     macro: "BOARD_XIAO_ESP32C3",
     sda: "D4 (GPIO 6)",
     scl: "D5 (GPIO 7)",
     led: "無內建 LED (-1)",
     cdcFlag: "Enabled",
-    note: "體積最小、含內建充電管理，最適合綁在羽球鞋帶上。",
+    note: "體積最小且含內建 LiPo 充電管理。",
   },
   {
     id: "xiao_s3",
-    name: "Seeed XIAO ESP32-S3",
+    name: "Seeed XIAO ESP32-S3（選配）",
     macro: "BOARD_XIAO_ESP32S3",
     sda: "D4 (GPIO 5)",
     scl: "D5 (GPIO 6)",
@@ -41,34 +61,35 @@ const BOARDS: BoardSpec[] = [
     cdcFlag: "Enabled",
     note: "雙核效能與記憶體最充裕，同樣具備極小尺寸與 LiPo 充電電路。",
   },
-  {
-    id: "c3_supermini",
-    name: "ESP32-C3 SuperMini",
-    macro: "BOARD_ESP32C3_SUPERMINI",
-    sda: "GPIO 4",
-    scl: "GPIO 5",
-    led: "GPIO 8 (低電位亮)",
-    cdcFlag: "Enabled",
-    note: "已刻意避開 GPIO 8 內建 LED 腳位衝突，改接 GPIO 4/5 走 I2C。",
-  },
-  {
-    id: "wroom32",
-    name: "標準 ESP32-WROOM-32 DevKit",
-    macro: "BOARD_ESP32_WROOM32",
-    sda: "GPIO 21",
-    scl: "GPIO 22",
-    led: "GPIO 2 (高電位亮)",
-    cdcFlag: "不適用 (UART 晶片)",
-    note: "適合桌面開發與當作 USB 接收端，體積較大綁鞋帶建議加軟墊固定。",
-  },
 ];
 
 export function HardwareGuideView() {
-  const [boardId, setBoardId] = useState<BoardId>("xiao_c3");
+  const [boardId, setBoardId] = useState<BoardId>("c3_supermini");
   const board = BOARDS.find((b) => b.id === boardId) ?? BOARDS[0];
 
   return (
     <div className="space-y-5">
+      {/* Default Hardware Pairing Card */}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="panel-card rounded-2xl border-emerald-500/35 p-4">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-300">
+            預設腳部節點 ×2（`firmware/foot_node/`）
+          </div>
+          <div className="mt-1 text-base font-bold text-white">ESP32-C3 SuperMini</div>
+          <p className="mt-1 text-xs text-slate-300">
+            `SDA = GPIO 4`、`SCL = GPIO 5`、`LED = GPIO 8`（低電位亮）。已預設 `WIFI_POWER_8_5dBm` 防壓降斷線，LiPo 電池請外接 TP4056 充放電保護模組。
+          </p>
+        </div>
+        <div className="panel-card rounded-2xl border-sky-500/35 p-4">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-sky-300">
+            預設電腦 USB 接收端 ×1（`firmware/usb_receiver/`）
+          </div>
+          <div className="mt-1 text-base font-bold text-white">ESP32-WROOM-32 DevKit</div>
+          <p className="mt-1 text-xs text-slate-300">
+            插電腦 USB 即用、**免接 MPU6050**、`LED = GPIO 2`。已擴充 HardwareSerial TX 緩衝至 `2048B`（`921600 baud`），使用 CP2102 / CH340 驅動。
+          </p>
+        </div>
+      </div>
       {/* Board Selector */}
       <div className="panel-card rounded-2xl p-5">
         <div className="flex items-center gap-2">
@@ -198,28 +219,28 @@ export function HardwareGuideView() {
           </h3>
           <ol className="mt-3 space-y-2.5 text-xs text-slate-300">
             <li>
-              <strong className="text-white">1. 開啟草稿碼：</strong>
-              先開 `firmware/usb_receiver/usb_receiver.ino` 燒錄第 3 顆 USB 接收端。
+              <strong className="text-white">1. 燒錄接收端（WROOM-32）：</strong>
+              開 `firmware/usb_receiver/usb_receiver.ino`（已預設 `BOARD_ESP32_WROOM32`），板型選 **`ESP32 Dev Module`** 上傳（免接 MPU6050）。
             </li>
             <li>
-              <strong className="text-white">2. C3 / S3 關鍵設定：</strong>
-              `Tools → USB CDC On Boot` 務必設為{" "}
+              <strong className="text-white">2. 設定 SuperMini 選項：</strong>
+              雙腳節點板型選 **`ESP32C3 Dev Module`**，`Tools → USB CDC On Boot` 設為{" "}
               <code className="rounded bg-slate-800 px-1.5 py-0.5 text-emerald-300">
-                {board.cdcFlag}
+                Enabled
               </code>
-              ，否則 Chrome Web Serial 收不到資料。
+              （方便看除錯訊息）。
             </li>
             <li>
-              <strong className="text-white">3. 燒錄左腳：</strong>
-              開 `firmware/foot_node/foot_node.ino`，設定 `FOOT_SIDE 0` 並上傳。
+              <strong className="text-white">3. 燒錄左腳（C3 SuperMini）：</strong>
+              開 `firmware/foot_node/foot_node.ino`（已預設 `BOARD_ESP32C3_SUPERMINI` 與 `FOOT_SIDE 0`）並上傳。
             </li>
             <li>
-              <strong className="text-white">4. 燒錄右腳：</strong>
-              將 `FOOT_SIDE` 改為 `1` 上傳至右腳 ESP32（兩腳預設廣播配對 `0xB4D1` 免抄 MAC）。
+              <strong className="text-white">4. 燒錄右腳（C3 SuperMini）：</strong>
+              將 `FOOT_SIDE` 改為 `1` 上傳至右腳 ESP32-C3 SuperMini（兩腳預設廣播配對 `0xB4D1` 免抄 MAC）。
             </li>
             <li>
               <strong className="text-white">5. 瀏覽器連線：</strong>
-              插上接收端 → 用桌面 Chrome 點「連接 USB 接收器」（鮑率 `921600`）。
+              插上 WROOM-32 接收端 → 用桌面 Chrome 點「連接 USB 接收器」（鮑率 `921600`）。
             </li>
           </ol>
         </div>

@@ -34,6 +34,33 @@ describe("protocol firmware parity & parsing", () => {
     expect(text).toMatch(new RegExp(`SERIAL_BAUD\\s+${SERIAL_BAUD}\\b`));
   });
 
+  it("defaults foot_node to ESP32-C3 SuperMini (with TX power) and usb_receiver to ESP32-WROOM-32 (with 2048B TX buffer)", () => {
+    const footCfg = fs.readFileSync(
+      path.join(REPO_ROOT, "firmware", "foot_node", "board_config.h"),
+      "utf8"
+    );
+    const rxCfg = fs.readFileSync(
+      path.join(REPO_ROOT, "firmware", "usb_receiver", "board_config.h"),
+      "utf8"
+    );
+    const rxIno = fs.readFileSync(
+      path.join(REPO_ROOT, "firmware", "usb_receiver", "usb_receiver.ino"),
+      "utf8"
+    );
+    const footIno = fs.readFileSync(
+      path.join(REPO_ROOT, "firmware", "foot_node", "foot_node.ino"),
+      "utf8"
+    );
+
+    expect(footCfg).toMatch(/#define\s+BOARD_PROFILE\s+BOARD_ESP32C3_SUPERMINI/);
+    expect(footCfg).toContain("ESPNOW_TX_POWER WIFI_POWER_8_5dBm");
+    expect(footIno).toContain("WiFi.setTxPower(ESPNOW_TX_POWER)");
+    expect(footIno).toContain("WiFi.setSleep(false)");
+    expect(rxCfg).toMatch(/#define\s+BOARD_PROFILE\s+BOARD_ESP32_WROOM32/);
+    expect(rxIno).toContain("Serial.setTxBufferSize(2048)");
+    expect(rxIno).toContain("WiFi.setSleep(false)");
+  });
+
   it("parses valid batch line and converts raw int16 to g and deg/s", () => {
     const rawValues = new Array(SAMPLES_PER_BATCH * 6).fill(0);
     // Sample 0: ax=0, ay=0, az=2048 (+1g), gx=164 (+10 dps), gy=-328 (-20 dps), gz=0

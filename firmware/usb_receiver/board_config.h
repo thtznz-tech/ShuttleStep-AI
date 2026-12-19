@@ -7,8 +7,9 @@
 #define BOARD_ESP32_WROOM32     4
 
 // ---- User Configuration ----
+// Default: ESP32-WROOM-32 DevKit as USB receiver plugged into laptop/PC
 #ifndef BOARD_PROFILE
-#define BOARD_PROFILE BOARD_XIAO_ESP32C3
+#define BOARD_PROFILE BOARD_ESP32_WROOM32
 #endif
 
 #define ESPNOW_CHANNEL     1

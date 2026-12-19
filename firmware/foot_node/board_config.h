@@ -7,8 +7,9 @@
 #define BOARD_ESP32_WROOM32     4
 
 // ---- User Configuration ----
+// Default: 2x ESP32-C3 SuperMini worn on LEFT/RIGHT shoes
 #ifndef BOARD_PROFILE
-#define BOARD_PROFILE BOARD_XIAO_ESP32C3
+#define BOARD_PROFILE BOARD_ESP32C3_SUPERMINI
 #endif
 
 // 0 = LEFT foot, 1 = RIGHT foot
@@ -38,10 +39,13 @@
   #define LED_ACTIVE_LOW 1
 #elif BOARD_PROFILE == BOARD_ESP32C3_SUPERMINI
   // Avoid GPIO 8 for I2C because the onboard blue LED is wired to GPIO 8.
-  #define PIN_I2C_SDA    4
-  #define PIN_I2C_SCL    5
-  #define LED_PIN        8
-  #define LED_ACTIVE_LOW 1
+  #define PIN_I2C_SDA     4
+  #define PIN_I2C_SCL     5
+  #define LED_PIN         8
+  #define LED_ACTIVE_LOW  1
+  // SuperMini ceramic antenna & 1S LiPo stability: 8.5dBm avoids RF brownout/packet drop.
+  // Change to WIFI_POWER_11dBm or WIFI_POWER_15dBm only if you need longer court range.
+  #define ESPNOW_TX_POWER WIFI_POWER_8_5dBm
 #elif BOARD_PROFILE == BOARD_ESP32_WROOM32
   #define PIN_I2C_SDA    21
   #define PIN_I2C_SCL    22

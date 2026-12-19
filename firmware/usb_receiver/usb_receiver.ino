@@ -147,6 +147,7 @@ static void onEspNowRecv(const uint8_t* macAddr, const uint8_t* data, int len) {
 static bool initEspNow() {
   WiFi.mode(WIFI_STA);
   WiFi.disconnect();
+  WiFi.setSleep(false);
   delay(10);
 
   String mac = WiFi.macAddress();
@@ -310,6 +311,13 @@ void setup() {
 #if LED_PIN >= 0
   pinMode(LED_PIN, OUTPUT);
   setLed(false);
+#endif
+
+#if !defined(ARDUINO_USB_CDC_ON_BOOT) || (ARDUINO_USB_CDC_ON_BOOT == 0)
+  // ESP32-WROOM-32 HardwareSerial default TX buffer is 128 bytes, smaller than
+  // a ~220-byte B,... batch line; expand to 2048 bytes so availableForWrite() never drops packets.
+  Serial.setTxBufferSize(2048);
+  Serial.setRxBufferSize(512);
 #endif
 
   Serial.begin(SERIAL_BAUD);

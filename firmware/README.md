@@ -13,40 +13,27 @@
 
 | 數量 | 零件 | 規格 / 備註 |
 |---:|---|---|
-| 3 | ESP32 開發板 | 推薦 Seeed XIAO ESP32C3（亦支援 XIAO ESP32S3、ESP32-C3 SuperMini、ESP32 WROOM-32） |
+| 2 | **ESP32-C3 SuperMini** | **雙腳節點預設**（體積最小適合鞋帶固定；亦支援 XIAO C3/S3、WROOM-32） |
+| 1 | **ESP32-WROOM-32 DevKit** | **USB 接收端預設**（免接 MPU6050；板載 CP2102/CH340 USB 橋接晶片） |
 | 2 | MPU6050 (GY-521) 模組 | 6 軸 IMU（I²C 位址 `0x68`，`AD0` 接 GND 或浮空） |
-| 2 | 小型 1S LiPo 電池 | 3.7V、150–400mAh（含保護板，建議 PH2.0 / JST 接頭或焊於 BAT+/BAT-） |
+| 2 | 小型 1S LiPo 電池 | 3.7V、150–400mAh（含保護板 PCM） |
+| 2 | TP4056 充電模組（含保護板） | **ESP32-C3 SuperMini 無內建充電管理**，請透過 TP4056 對電池充放電 |
 | 若干 | 矽膠細線 / 杜邦線、熱縮套管、魔鬼氈 | 固定於鞋帶處，避免線材拉扯斷裂 |
 
-**充電說明：**
-- **XIAO ESP32C3 / XIAO ESP32S3**：板載充電晶片，將 LiPo 電池接到背面 `BAT+` / `BAT-` 焊盤後，插上 USB-C 即可直接充電。
-- **ESP32-C3 SuperMini / ESP32 WROOM-32**：大多**沒有**內建 LiPo 充電電路，請務必使用外部 TP4056（附保護板）充電模組，切勿直接將電池接上 5V 腳位。
+**充電與供電說明：**
+- **ESP32-C3 SuperMini（雙腳節點預設）**：大多**沒有**內建 LiPo 充電電路，請務必使用外部 TP4056（附保護板）充電模組，切勿直接將電池接上 5V 腳位；另已於 `board_config.h` 預設 `ESPNOW_TX_POWER = WIFI_POWER_8_5dBm` 並關閉 Wi-Fi 省電（`WiFi.setSleep(false)`），降低陶瓷天線於 1S 電池供電時的 RF 壓降斷線風險。
+- **ESP32-WROOM-32（USB 接收端預設）**：直接插電腦 USB 供電，**不需要接 MPU6050 或電池**；韌體已將 HardwareSerial TX 緩衝區從預設 `128 bytes` 擴充至 **`2048 bytes`**，避免 `B,...` 封包（約 220 bytes）遭 `availableForWrite()` 丟包。
+- **XIAO ESP32C3 / XIAO ESP32S3（選配）**：板載充電晶片，將 LiPo 電池接到背面 `BAT+` / `BAT-` 焊盤後插上 USB-C 即可直接充電。
 
 ---
 
-## 2. 接線表（4 種開發板）
+## 2. 接線表（目前預設：2× ESP32-C3 SuperMini ＋ 1× ESP32-WROOM-32）
 
-在 `board_config.h` 中修改 `#define BOARD_PROFILE ...` 即可切換對應腳位。
+已預設好兩個專案各自的 `board_config.h`，開檔即可直接燒錄：
+- `foot_node/board_config.h` → **`BOARD_ESP32C3_SUPERMINI`**（含 `WIFI_POWER_8_5dBm` 防斷線）
+- `usb_receiver/board_config.h` → **`BOARD_ESP32_WROOM32`**（含 `2048B` UART TX 緩衝）
 
-### A. `BOARD_XIAO_ESP32C3`（預設，LED_PIN = `-1` 無板載狀態燈）
-| MPU6050 | XIAO ESP32C3 |
-|---|---|
-| VCC | 3V3 |
-| GND | GND |
-| SDA | D4 (`GPIO 6`) |
-| SCL | D5 (`GPIO 7`) |
-| AD0 | GND（位址 `0x68`） |
-
-### B. `BOARD_XIAO_ESP32S3`（LED_PIN = `21`，低電位點亮）
-| MPU6050 | XIAO ESP32S3 |
-|---|---|
-| VCC | 3V3 |
-| GND | GND |
-| SDA | D4 (`GPIO 5`) |
-| SCL | D5 (`GPIO 6`) |
-| AD0 | GND（位址 `0x68`） |
-
-### C. `BOARD_ESP32C3_SUPERMINI`（LED_PIN = `8`，低電位點亮）
+### A. `BOARD_ESP32C3_SUPERMINI`（雙腳節點預設，LED_PIN = `8` 低電位點亮）
 > 刻意避開 `GPIO 8` 作為 I²C 腳位，因為 SuperMini 板載藍燈接在 `GPIO 8`。
 
 | MPU6050 | ESP32-C3 SuperMini |
@@ -57,13 +44,33 @@
 | SCL | `GPIO 5` |
 | AD0 | GND（位址 `0x68`） |
 
-### D. `BOARD_ESP32_WROOM32`（LED_PIN = `2`，高電位點亮）
+### B. `BOARD_ESP32_WROOM32`（USB 接收端預設，LED_PIN = `2` 高電位點亮）
+> 作為 USB 接收端使用時**無需接 MPU6050**，直接以 USB 線連接電腦即可；下表僅供將 WROOM-32 改當腳部節點測試時參考。
+
 | MPU6050 | ESP32 WROOM-32 |
 |---|---|
 | VCC | 3V3 |
 | GND | GND |
 | SDA | `GPIO 21` |
 | SCL | `GPIO 22` |
+| AD0 | GND（位址 `0x68`） |
+
+### C. `BOARD_XIAO_ESP32C3`（選配，LED_PIN = `-1` 無板載狀態燈）
+| MPU6050 | XIAO ESP32C3 |
+|---|---|
+| VCC | 3V3 |
+| GND | GND |
+| SDA | D4 (`GPIO 6`) |
+| SCL | D5 (`GPIO 7`) |
+| AD0 | GND（位址 `0x68`） |
+
+### D. `BOARD_XIAO_ESP32S3`（選配，LED_PIN = `21` 低電位點亮）
+| MPU6050 | XIAO ESP32S3 |
+|---|---|
+| VCC | 3V3 |
+| GND | GND |
+| SDA | D4 (`GPIO 5`) |
+| SCL | D5 (`GPIO 6`) |
 | AD0 | GND（位址 `0x68`） |
 
 ---
@@ -93,22 +100,19 @@
 ## 5. Arduino IDE 燒錄檢查清單
 
 1. **安裝開發板套件**：在 Arduino IDE → `Boards Manager` 安裝 `esp32 by Espressif Systems`（Core 2.x 或 3.x 皆相容）。
-2. **重要 USB 設定（ESP32-C3 / ESP32-S3 必選）**：
-   - `Tools` → `USB CDC On Boot`: **`Enabled`**（否則序列埠沒有輸出或無法自動收發 `B,...` / `S,...` 封包）
-   - `Tools` → `Upload Speed`: `921600`（若不穩定可降為 `460800`）
-3. **燒錄接收端（usb_receiver）**：
-   - 開啟 `firmware/usb_receiver/usb_receiver.ino`
-   - 確認 `board_config.h` 中的 `BOARD_PROFILE` 與硬體一致
-   - 按 `Upload` 燒錄至第 1 塊 ESP32
-   - 開啟序列埠監控視窗（Baud rate: **`921600`**），確認每秒出現 `S,<uptime>,<l_hz>,<r_hz>,<l_loss>,<r_loss>,<rx_mac>*XX`
-4. **燒錄左腳節點（LEFT, `FOOT_SIDE 0`）**：
-   - 開啟 `firmware/foot_node/foot_node.ino`
-   - 確認 `board_config.h` 中的 `BOARD_PROFILE` 與 **`#define FOOT_SIDE 0`**
-   - （選配）若要鎖定單播避免干擾，將 `RECEIVER_MAC` 改為步驟 3 印出的 `rx_mac`
-   - 按 `Upload` 燒錄至第 2 塊 ESP32
-5. **燒錄右腳節點（RIGHT, `FOOT_SIDE 1`）**：
+2. **燒錄接收端 — ESP32-WROOM-32（`usb_receiver`）**：
+   - 開啟 `firmware/usb_receiver/usb_receiver.ino`（`board_config.h` 已預設 `BOARD_ESP32_WROOM32`）
+   - 開發板選擇 **`ESP32 Dev Module`**（使用板載 CP2102 / CH340 USB 驅動，無需設定 `USB CDC On Boot`）
+   - 按 `Upload` 燒錄，開啟序列埠監控視窗（Baud rate: **`921600`**），確認每秒出現 `S,<uptime>,<l_hz>,<r_hz>,<l_loss>,<r_loss>,<rx_mac>*XX`
+3. **燒錄左腳節點 — ESP32-C3 SuperMini（LEFT, `FOOT_SIDE 0`）**：
+   - 開啟 `firmware/foot_node/foot_node.ino`（`board_config.h` 已預設 `BOARD_ESP32C3_SUPERMINI` 與 **`#define FOOT_SIDE 0`**）
+   - 開發板選擇 **`ESP32C3 Dev Module`**，並務必將 `Tools` → `USB CDC On Boot` 設為 **`Enabled`**（以便查看除錯序列埠訊息）
+   - （選配）若要鎖定單播避免干擾，將 `RECEIVER_MAC` 改為步驟 2 印出的 `rx_mac`
+   - 若無法進入下載模式，請按住板子上的 **`BOOT`** 鍵再點一下 **`RST`** 後放開再上傳
+   - 按 `Upload` 燒錄至左腳 ESP32-C3 SuperMini
+4. **燒錄右腳節點 — ESP32-C3 SuperMini（RIGHT, `FOOT_SIDE 1`）**：
    - 將 `firmware/foot_node/board_config.h` 改為 **`#define FOOT_SIDE 1`**
-   - 按 `Upload` 燒錄至第 3 塊 ESP32
+   - 按 `Upload` 燒錄至右腳 ESP32-C3 SuperMini（燒完可改回 `0` 保持預設）
 6. **連線驗證**：
    - 三塊板子同時上電（兩腳平放靜止 1 秒讓陀螺儀校正）
    - 接收端序列埠應開始連續輸出 `B,0,...*XX`（左腳）與 `B,1,...*XX`（右腳），且 `S,...` 狀態行的 `left_hz` 與 `right_hz` 約為 **`100`**。

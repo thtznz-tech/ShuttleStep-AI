@@ -60,7 +60,7 @@ flowchart LR
 ## 核心特色
 
 1. **雙腳鞋背超低延遲同步硬體 (`firmware/`)**
-   - 支援 **Seeed XIAO ESP32-C3 / S3**、**ESP32-C3 SuperMini**（避開 GPIO 8 內建 LED 衝突）與 **ESP32-WROOM-32** 四種板型巨集。
+   - **預設硬體配置**：**2× ESP32-C3 SuperMini**（左右腳背，`SDA=GPIO 4`、`SCL=GPIO 5`、`LED=GPIO 8`、`WIFI_POWER_8_5dBm` 防斷線）＋ **1× ESP32-WROOM-32**（電腦 USB 接收端，免接 MPU6050、已擴充 `2048B` UART0 TX 緩衝防止 220B 批次封包丟失）；亦相容 XIAO ESP32-C3 / S3。
    - 直接操作 `Wire.h` 讀取 MPU6050（零第三方 MPU 庫相依），鎖定 **`±16g` / `±2000°/s` / `100Hz` / DLPF `44Hz`** 避免急停煞車與起跳落地削波。
    - 球場免 Wi-Fi 熱點：由第 3 顆 USB 接收端定時廣播 `SYNC_BEACON` 對齊左右腳時間軸，並以 `921600 baud` + XOR 校驗碼傳送給瀏覽器。
 2. **雙軌可切換步伐辨識引擎**

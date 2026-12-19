@@ -1,0 +1,5 @@
+# Optional accelerated backend for ml/train_classifier.py.
+# If these packages are not installed, train_classifier.py automatically falls
+# back to its built-in zero-dependency pure-Python CART Random Forest engine.
+scikit-learn>=1.4
+numpy>=1.26

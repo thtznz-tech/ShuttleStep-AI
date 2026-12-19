@@ -1,0 +1,170 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import type { CalibratedSample } from "@/types/badminton";
+
+export interface TelemetryBufferRef {
+  leftAcc: number[];
+  rightAcc: number[];
+  leftRoll: number[];
+  rightRoll: number[];
+  leftOrientation: { pitchDeg: number; rollDeg: number; yawDeg: number };
+  rightOrientation: { pitchDeg: number; rollDeg: number; yawDeg: number };
+}
+
+export function createTelemetryBuffer(size = 240): TelemetryBufferRef {
+  return {
+    leftAcc: new Array<number>(size).fill(1),
+    rightAcc: new Array<number>(size).fill(1),
+    leftRoll: new Array<number>(size).fill(0),
+    rightRoll: new Array<number>(size).fill(0),
+    leftOrientation: { pitchDeg: 0, rollDeg: 0, yawDeg: 0 },
+    rightOrientation: { pitchDeg: 0, rollDeg: 0, yawDeg: 0 },
+  };
+}
+
+export function pushTelemetrySample(
+  buf: TelemetryBufferRef,
+  sample: CalibratedSample
+): void {
+  if (sample.foot === "left") {
+    buf.leftAcc.shift();
+    buf.leftAcc.push(sample.accMagG);
+    buf.leftRoll.shift();
+    buf.leftRoll.push(sample.rollDeg);
+    buf.leftOrientation.pitchDeg = sample.pitchDeg;
+    buf.leftOrientation.rollDeg = sample.rollDeg;
+    buf.leftOrientation.yawDeg = sample.yawDeg;
+  } else {
+    buf.rightAcc.shift();
+    buf.rightAcc.push(sample.accMagG);
+    buf.rightRoll.shift();
+    buf.rightRoll.push(sample.rollDeg);
+    buf.rightOrientation.pitchDeg = sample.pitchDeg;
+    buf.rightOrientation.rollDeg = sample.rollDeg;
+    buf.rightOrientation.yawDeg = sample.yawDeg;
+  }
+}
+
+interface LiveWaveformCanvasProps {
+  bufferRef: React.MutableRefObject<TelemetryBufferRef>;
+  mode: "acc" | "roll";
+}
+
+export function LiveWaveformCanvas({ bufferRef, mode }: LiveWaveformCanvasProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    let rafId = 0;
+
+    const render = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const rect = canvas.getBoundingClientRect();
+      const width = Math.max(300, Math.floor(rect.width));
+      const height = Math.max(160, Math.floor(rect.height));
+
+      if (canvas.width !== width * dpr || canvas.height !== height * dpr) {
+        canvas.width = width * dpr;
+        canvas.height = height * dpr;
+      }
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+
+      // Background
+      ctx.fillStyle = "#0D151F";
+      ctx.fillRect(0, 0, width, height);
+
+      const pad = { top: 20, bottom: 20, left: 42, right: 12 };
+      const plotW = width - pad.left - pad.right;
+      const plotH = height - pad.top - pad.bottom;
+
+      const minY = mode === "acc" ? 0 : -35;
+      const maxY = mode === "acc" ? 12 : 35;
+      const yToPx = (val: number) => {
+        const clamped = Math.max(minY, Math.min(maxY, val));
+        return pad.top + ((maxY - clamped) / (maxY - minY)) * plotH;
+      };
+
+      // Horizontal grid lines
+      const ticks = mode === "acc" ? [0, 3, 6, 9, 12] : [-30, -16, 0, 16, 30];
+      ctx.font = "11px ui-monospace, monospace";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+
+      for (const tick of ticks) {
+        const y = yToPx(tick);
+        const isDanger = mode === "roll" && Math.abs(tick) === 16;
+        const isBrakeRef = mode === "acc" && tick === 9;
+        ctx.strokeStyle = isDanger
+          ? "rgba(244, 63, 94, 0.55)"
+          : isBrakeRef
+            ? "rgba(245, 158, 11, 0.4)"
+            : "rgba(148, 163, 184, 0.14)";
+        ctx.lineWidth = isDanger || isBrakeRef ? 1.2 : 1;
+        ctx.setLineDash(isDanger || isBrakeRef ? [5, 4] : []);
+        ctx.beginPath();
+        ctx.moveTo(pad.left, y);
+        ctx.lineTo(width - pad.right, y);
+        ctx.stroke();
+
+        ctx.fillStyle = isDanger ? "#FB7185" : "#94A3B8";
+        ctx.fillText(mode === "acc" ? `${tick}g` : `${tick}°`, pad.left - 6, y);
+      }
+      ctx.setLineDash([]);
+
+      const drawSeries = (data: number[], color: string) => {
+        if (data.length < 2) return;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        for (let i = 0; i < data.length; i++) {
+          const x = pad.left + (i / (data.length - 1)) * plotW;
+          const y = yToPx(data[i]);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      };
+
+      const buf = bufferRef.current;
+      if (mode === "acc") {
+        drawSeries(buf.leftAcc, "#38BDF8");
+        drawSeries(buf.rightAcc, "#10B981");
+      } else {
+        drawSeries(buf.leftRoll, "#38BDF8");
+        drawSeries(buf.rightRoll, "#10B981");
+      }
+
+      // Legend
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#38BDF8";
+      ctx.fillText("● 左腳", pad.left + 8, 11);
+      ctx.fillStyle = "#10B981";
+      ctx.fillText("● 右腳", pad.left + 64, 11);
+      if (mode === "roll") {
+        ctx.fillStyle = "#FB7185";
+        ctx.fillText("--- ±16° 扭傷警戒", pad.left + 120, 11);
+      }
+
+      rafId = requestAnimationFrame(render);
+    };
+
+    rafId = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(rafId);
+  }, [bufferRef, mode]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className="h-[220px] w-full rounded-xl border border-slate-800/80"
+      aria-label={mode === "acc" ? "雙腳合加速度即時波形" : "雙腳腳踝翻轉角即時波形"}
+    />
+  );
+}

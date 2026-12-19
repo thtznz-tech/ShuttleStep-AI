@@ -2,9 +2,12 @@
 
 結合 **雙腳 ESP32 + MPU6050（ESP-NOW 100Hz 同步）**、**物理生物力學演算法（可一鍵切換自訓機器學習模型）** 與 **Gemini AI（`gemini-4-hydrogen`）深度教練診斷** 的端對端羽球步伐分析平台。
 
-> **Vercel 部署狀態**：已建立 Vercel 專案 **`badminton-footwork-ai`**（ID: `prj_5N7C3ZkmNX32xmzkENMJ39hzE2uY`），尚未完成程式碼上傳與上線。連結 GitHub 專案或執行 `cd web && npx vercel --prod` 即可發布正式網址。
+> **線上正式網址（Vercel Production）**：https://badminton-footwork-ai.vercel.app
+> **GitHub Repository**：https://github.com/thtznz-tech/ShuttleStep-AI
 >
-> 💡 **免硬體即刻體驗**：啟動本機開發伺服器或部署上線後，點擊「**啟動模擬器**」或「**一鍵生成完整模擬報告**」，即可完整測試 60fps 波形、輕量 3D 雙鞋姿態、Eco 省電開關、五維雷達圖與自訓 ML 匯入切換！若需啟用真實 Gemini 深度教練分析，請在 `web/.env.local` 或 Vercel 環境變數加入 `GEMINI_API_KEY`。
+> 💡 **免硬體即刻體驗**：打開網頁點擊「**啟動模擬器**」或「**一鍵生成完整模擬報告**」，即可完整測試 60fps 波形、輕量 3D 雙鞋姿態、Eco 省電開關、五維雷達圖與自訓 ML 匯入切換！若需啟用真實 Gemini 深度教練分析，請在 `web/.env.local` 或 Vercel Project Settings → Environment Variables 加入 `GEMINI_API_KEY`。
+>
+> 🔒 **存取提醒**：目前 Vercel 專案預設開啟 **Vercel Authentication**（`all_except_custom_domains`）；若要公開給免登入訪客檢視，可在 Vercel Dashboard → Settings → Deployment Protection 調整。
 
 ---
 

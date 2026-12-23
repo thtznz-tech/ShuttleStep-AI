@@ -56,6 +56,14 @@ describe("protocol firmware parity & parsing", () => {
     expect(footCfg).toContain("ESPNOW_TX_POWER WIFI_POWER_8_5dBm");
     expect(footIno).toContain("WiFi.setTxPower(ESPNOW_TX_POWER)");
     expect(footIno).toContain("WiFi.setSleep(false)");
+    expect(footIno).toContain("checkMpuWatchdog()");
+    expect(footIno).toContain("ZUPT_HOLD_SAMPLES");
+    // Ensure initEspNow() runs BEFORE initMpu6050() in setup() to avoid RF current brownout reset
+    const setupIdx = footIno.indexOf("void setup()");
+    const nowCallIdx = footIno.indexOf("initEspNow();", setupIdx);
+    const mpuCallIdx = footIno.indexOf("initMpu6050();", setupIdx);
+    expect(nowCallIdx).toBeGreaterThan(setupIdx);
+    expect(mpuCallIdx).toBeGreaterThan(nowCallIdx);
     expect(rxCfg).toMatch(/#define\s+BOARD_PROFILE\s+BOARD_ESP32_WROOM32/);
     expect(rxIno).toContain("Serial.setTxBufferSize(2048)");
     expect(rxIno).toContain("WiFi.setSleep(false)");

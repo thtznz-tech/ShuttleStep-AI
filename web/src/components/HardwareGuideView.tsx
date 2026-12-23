@@ -251,10 +251,10 @@ export function HardwareGuideView() {
             電池與球場配戴安全提醒
           </h3>
           <ul className="mt-3 space-y-2 text-xs text-slate-300">
-            <li>• 建議使用 1S 3.7V 150–300mAh 小型 LiPo 軟包電池（單腳總重 &lt; 15g）。</li>
-            <li>• 務必加裝 3D 列印外殼或熱縮套管防撞，避免救球摩擦直接壓迫電池。</li>
-            <li>• 確認開發板具備 LiPo 充電管理晶片（如 XIAO C3/S3 內建；部分 C3 SuperMini 需外接 TP4056）。</li>
-            <li>• 每次綁好鞋帶開訓前，請點擊「2 秒鞋背靜止校正」消除左右腳斜角差異。</li>
+            <li>• 建議使用 1S 3.7V 150–300mAh 小型 LiPo 軟包電池（單腳總重 &lt; 15g），SuperMini 請外接 TP4056 充放電保護模組。</li>
+            <li>• <strong className="text-amber-200">電源去耦與防壓降重置：</strong>在 MPU6050 的 `VCC` 與 `GND` 旁建議就近並聯 `0.1µF + 10µF` 電容；注意 GY-521 板載 LDO 若接 `3V3` 二次降壓僅剩約 3.0V，韌體已加入「先啟 Wi-Fi 再設 MPU」與「1Hz ±16g 看門狗」自動防重置。</li>
+            <li>• <strong className="text-amber-200">抗干擾走線：</strong>線長超過 10cm 時建議將 `SDA/GND` 與 `SCL/VCC` 雙絞，搭配 `400kHz` Fast-Mode I2C 與硬體 `42Hz` DLPF。</li>
+            <li>• 每次綁好鞋帶開訓前，請點擊「2 秒鞋背靜止校正」同步歸零鞋背斜角與 Yaw 相對朝向。</li>
           </ul>
         </div>
       </div>

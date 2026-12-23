@@ -101,17 +101,43 @@ export function evaluateAnomalyFlags(
   return flags;
 }
 
+interface FootTriggerState {
+  baseG: number;
+  rearmed: boolean;
+  quietCount: number;
+  prevDynG: number;
+}
+
+function createFootTriggerState(): FootTriggerState {
+  return {
+    baseG: 1.0,
+    rearmed: true,
+    quietCount: 0,
+    prevDynG: 0,
+  };
+}
+
 export class FootworkAnalyzer {
   private handedness: Handedness;
   private mode: ClassifierMode = "physics";
   private customModel: CustomMLModel | null = null;
   private leftHistory: CalibratedSample[] = [];
   private rightHistory: CalibratedSample[] = [];
+  private leftTrigger: FootTriggerState = createFootTriggerState();
+  private rightTrigger: FootTriggerState = createFootTriggerState();
   private lastEventTMs = -Infinity;
   private lastPeakTMs = -Infinity;
   private eventCounter = 0;
 
-  private readonly triggerG = 2.6;
+  // Strict Court-Match Biomechanical Thresholds:
+  // - Dynamic impulse above adaptive gravity baseline >= 1.6g (~2.6g total impact)
+  // - Must be sustained across >= 2 consecutive samples (rejects 1-sample electrical spikes)
+  // - Must return below +0.55g dynamic for >= 30ms before re-arming (Schmitt trigger prevents DC auto-repeat)
+  // - Window must exhibit real foot-swing / landing angular velocity >= 70 deg/s
+  private readonly triggerDynG = 1.6;
+  private readonly sustainDynG = 0.65;
+  private readonly rearmDynG = 0.55;
+  private readonly minCourtGyroDps = 70.0;
   private readonly refractoryMs = 340;
   private readonly windowBeforeMs = 260;
   private readonly windowAfterMs = 140;
@@ -147,6 +173,8 @@ export class FootworkAnalyzer {
   reset(): void {
     this.leftHistory = [];
     this.rightHistory = [];
+    this.leftTrigger = createFootTriggerState();
+    this.rightTrigger = createFootTriggerState();
     this.lastEventTMs = -Infinity;
     this.lastPeakTMs = -Infinity;
     this.eventCounter = 0;
@@ -154,6 +182,7 @@ export class FootworkAnalyzer {
   }
 
   pushSample(sample: CalibratedSample): FootworkEvent | null {
+    const st = sample.foot === "left" ? this.leftTrigger : this.rightTrigger;
     if (sample.foot === "left") {
       this.leftHistory.push(sample);
       if (this.leftHistory.length > 220) this.leftHistory.shift();
@@ -162,14 +191,40 @@ export class FootworkAnalyzer {
       if (this.rightHistory.length > 220) this.rightHistory.shift();
     }
 
-    // Trigger a pending footwork window when acceleration exceeds impact threshold
+    // Track resting gravity baseline slowly during low-jerk intervals so static DC offset cancels out
+    if (Math.abs(sample.accMagG - st.baseG) < 0.35 || sample.isStationary) {
+      st.baseG = 0.95 * st.baseG + 0.05 * sample.accMagG;
+    }
+
+    const dynG = sample.accMagG - st.baseG;
+
+    // Schmitt-trigger hysteresis: must return near gravity baseline before re-arming
+    if (!st.rearmed) {
+      if (dynG < this.rearmDynG) {
+        st.quietCount++;
+        if (st.quietCount >= 3) {
+          st.rearmed = true;
+        }
+      } else {
+        st.quietCount = 0;
+      }
+    }
+
+    // Trigger a pending footwork window ONLY on a sustained (>=2 sample) dynamic impact when not stationary
     if (
       this.pendingTriggerTMs === null &&
-      sample.accMagG >= this.triggerG &&
+      !sample.isStationary &&
+      st.rearmed &&
+      dynG >= this.triggerDynG &&
+      st.prevDynG >= this.sustainDynG &&
       sample.tMs - this.lastEventTMs >= this.refractoryMs
     ) {
       this.pendingTriggerTMs = sample.tMs;
+      st.rearmed = false;
+      st.quietCount = 0;
     }
+
+    st.prevDynG = dynG;
 
     // Finalize event once enough post-impact samples arrive
     if (
@@ -199,6 +254,29 @@ export class FootworkAnalyzer {
     const rightWin = this.rightHistory.filter((s) => s.tMs >= startTMs && s.tMs <= endTMs);
 
     if (leftWin.length < 3 && rightWin.length < 3) return null;
+
+    // Court-Match Biomechanical Gate: verify dynamic swing + multi-sample impact energy
+    const allWin = [...leftWin, ...rightWin];
+    let maxAccG = 0;
+    let minAccG = Infinity;
+    let maxGyroDps = 0;
+    let highImpactCount = 0;
+
+    for (const s of allWin) {
+      if (s.accMagG > maxAccG) maxAccG = s.accMagG;
+      if (s.accMagG < minAccG) minAccG = s.accMagG;
+      if (s.gyroMagDps > maxGyroDps) maxGyroDps = s.gyroMagDps;
+      if (s.accMagG >= 2.15) highImpactCount++;
+    }
+
+    const dynamicSpanG = maxAccG - Math.min(1.15, minAccG);
+    if (
+      dynamicSpanG < this.triggerDynG ||
+      highImpactCount < 2 ||
+      maxGyroDps < this.minCourtGyroDps
+    ) {
+      return null;
+    }
 
     const stepIntervalMs = Number.isFinite(this.lastPeakTMs)
       ? Math.max(180, centerTMs - this.lastPeakTMs)

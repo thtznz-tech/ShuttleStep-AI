@@ -20,6 +20,7 @@ import {
   type CalibrationState,
   type ClassifierMode,
   type DrillContext,
+  type FootSensorDiagnostics,
   type FootworkEvent,
   type Handedness,
 } from "@/types/badminton";
@@ -51,6 +52,10 @@ interface LiveMonitorViewProps {
     maxPeakG: number;
     maxRollDeg: number;
   };
+  sensorDiagnostics: {
+    left: FootSensorDiagnostics | null;
+    right: FootSensorDiagnostics | null;
+  };
   bufferRef: React.MutableRefObject<TelemetryBufferRef>;
   errorMessage: string | null;
   onChangeDrill: (drill: DrillContext) => void;
@@ -78,6 +83,7 @@ export function LiveMonitorView({
   singleFootWarning,
   liveEvents,
   liveKpis,
+  sensorDiagnostics,
   bufferRef,
   errorMessage,
   onChangeDrill,
@@ -284,8 +290,81 @@ export function LiveMonitorView({
               />
             </div>
             <p className="mt-1 text-xs text-emerald-300">
-              請穿著羽球鞋自然站立不動，正在歸零鞋背安裝傾角…
+              請穿著羽球鞋自然站立不動，正在歸零鞋背安裝傾角與 Yaw 參考朝向…
             </p>
+          </div>
+        )}
+
+        {/* Live Raw Sensor Diagnostic Strip */}
+        {connectionSource !== "none" && (
+          <div
+            data-testid="raw-sensor-diagnostics"
+            className="mt-4 grid gap-2.5 border-t border-slate-800/80 pt-3.5 sm:grid-cols-2"
+          >
+            {(["left", "right"] as const).map((side) => {
+              const d = sensorDiagnostics[side];
+              const label = side === "left" ? "左腳 (L)" : "右腳 (R)";
+              const hasMismatch = d && d.scaleDivisor > 1;
+              return (
+                <div
+                  key={side}
+                  className={`rounded-xl border px-3 py-2 text-xs tabular-nums ${
+                    hasMismatch
+                      ? "border-amber-500/45 bg-amber-500/10"
+                      : "border-slate-800 bg-slate-900/70"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="font-semibold text-slate-200">{label} 即時感測診斷</span>
+                    {d ? (
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
+                            d.isStationary
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : "bg-sky-500/20 text-sky-300"
+                          }`}
+                        >
+                          {d.isStationary ? "靜止鎖定 (ZUPT)" : "動態移動"}
+                        </span>
+                        <span
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
+                            hasMismatch
+                              ? "bg-amber-500/25 text-amber-200"
+                              : "bg-slate-800 text-slate-300"
+                          }`}
+                        >
+                          {hasMismatch
+                            ? `偵測 ±${16 / d.scaleDivisor}g → 已 1/${d.scaleDivisor} 補償`
+                            : "±16g 正常"}
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-slate-500">等待封包…</span>
+                    )}
+                  </div>
+
+                  {d && (
+                    <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[11px] text-slate-300">
+                      <span>
+                        |a| <strong className="text-white">{d.normAccMagG.toFixed(2)}g</strong>
+                        {hasMismatch ? ` (原始 ${d.rawAccMagG.toFixed(2)}g)` : ""}
+                      </span>
+                      <span className="text-slate-400">
+                        ({d.axG.toFixed(2)}, {d.ayG.toFixed(2)}, {d.azG.toFixed(2)})
+                      </span>
+                      <span>|ω| {d.gyroMagDps.toFixed(1)}°/s</span>
+                    </div>
+                  )}
+
+                  {hasMismatch && (
+                    <p className="mt-1 text-[11px] text-amber-200/90">
+                      提示：MPU6050 處於 ±{16 / d.scaleDivisor}g 量程，網頁已先自動補償歸一化至 1g；請用 Arduino IDE 重新燒錄最新 `foot_node.ino` 解鎖完整 ±16g 防削頂。
+                    </p>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

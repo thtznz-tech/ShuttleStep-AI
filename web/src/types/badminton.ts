@@ -118,6 +118,28 @@ export interface FootOrientation {
   yawDeg: number;   // relative heading drift
 }
 
+export type ScaleRangeStatus =
+  | "16g_ok"
+  | "8g_mismatch"
+  | "4g_mismatch"
+  | "2g_mismatch";
+
+export interface FootSensorDiagnostics {
+  foot: FootSide;
+  rawAccMagG: number;
+  normAccMagG: number;
+  axG: number;
+  ayG: number;
+  azG: number;
+  gyroMagDps: number;
+  pitchDeg: number;
+  rollDeg: number;
+  isStationary: boolean;
+  scaleDivisor: 1 | 2 | 4 | 8;
+  rangeStatus: ScaleRangeStatus;
+  updatedAtMs: number;
+}
+
 export interface CalibratedSample extends ImuSample {
   pitchDeg: number;
   rollDeg: number;
@@ -127,6 +149,7 @@ export interface CalibratedSample extends ImuSample {
   linAzG: number;
   accMagG: number;
   gyroMagDps: number;
+  isStationary?: boolean;
 }
 
 export interface CalibrationState {

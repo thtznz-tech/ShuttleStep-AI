@@ -165,6 +165,15 @@ export function calibrateNeutralStance(
 export class MadgwickAHRS {
   private q: Quaternion = [1, 0, 0, 0];
   private beta: number;
+  private accWindow: number[] = [];
+  private gyroWindow: Array<[number, number, number]> = [];
+  private gyroBias: [number, number, number] = [0, 0, 0];
+  private biasInitialized = false;
+  private stationary = false;
+  private stationaryHoldCount = 0;
+  private smoothedPitch: number | null = null;
+  private smoothedRoll: number | null = null;
+  private yawZeroOffsetDeg = 0;
 
   constructor(beta = 0.08) {
     this.beta = beta;
@@ -172,6 +181,57 @@ export class MadgwickAHRS {
 
   reset(initial: Quaternion = [1, 0, 0, 0]): void {
     this.q = quatNormalize(initial);
+    this.accWindow = [];
+    this.gyroWindow = [];
+    this.gyroBias = [0, 0, 0];
+    this.biasInitialized = false;
+    this.stationary = false;
+    this.stationaryHoldCount = 0;
+    this.smoothedPitch = null;
+    this.smoothedRoll = null;
+    this.yawZeroOffsetDeg = 0;
+  }
+
+  zeroYawReference(): void {
+    this.yawZeroOffsetDeg = quatToEulerDeg(this.q).yawDeg;
+  }
+
+  getYawZeroOffsetDeg(): number {
+    return this.yawZeroOffsetDeg;
+  }
+
+  isStationary(): boolean {
+    return this.stationary;
+  }
+
+  getGyroBiasDps(): [number, number, number] {
+    return this.gyroBias;
+  }
+
+  smoothStationaryAngles(rawPitchDeg: number, rawRollDeg: number): {
+    pitchDeg: number;
+    rollDeg: number;
+  } {
+    if (!this.stationary) {
+      this.smoothedPitch = rawPitchDeg;
+      this.smoothedRoll = rawRollDeg;
+      return { pitchDeg: rawPitchDeg, rollDeg: rawRollDeg };
+    }
+    if (this.smoothedPitch === null || this.smoothedRoll === null) {
+      this.smoothedPitch = rawPitchDeg;
+      this.smoothedRoll = rawRollDeg;
+    } else {
+      const dp = rawPitchDeg - this.smoothedPitch;
+      const dr = rawRollDeg - this.smoothedRoll;
+      // Deadband tiny <0.12 deg thermal noise when stationary; smoothly track larger posture changes
+      if (Math.abs(dp) > 0.12) {
+        this.smoothedPitch += 0.25 * dp;
+      }
+      if (Math.abs(dr) > 0.12) {
+        this.smoothedRoll += 0.25 * dr;
+      }
+    }
+    return { pitchDeg: this.smoothedPitch, rollDeg: this.smoothedRoll };
   }
 
   getQuaternion(): Quaternion {
@@ -187,21 +247,105 @@ export class MadgwickAHRS {
     gzDps: number,
     dtSec: number
   ): Quaternion {
-    let [q1, q2, q3, q4] = this.q;
-    const gx = gxDps * DEG2RAD;
-    const gy = gyDps * DEG2RAD;
-    const gz = gzDps * DEG2RAD;
-
     const aNorm = Math.hypot(axG, ayG, azG);
 
-    // Rate of change of quaternion from gyroscope
+    // Maintain 0.5-second (50 samples @ 100Hz) sliding window for SHOE/ZUPT stationary & ZARU bias tracking
+    this.accWindow.push(aNorm);
+    this.gyroWindow.push([gxDps, gyDps, gzDps]);
+    if (this.accWindow.length > 50) {
+      this.accWindow.shift();
+      this.gyroWindow.shift();
+    }
+
+    const winLen = this.accWindow.length;
+    if (winLen >= 10) {
+      const recentN = Math.min(25, winLen);
+      let aMean = 0;
+      let gxMean = 0;
+      let gyMean = 0;
+      let gzMean = 0;
+      for (let i = winLen - recentN; i < winLen; i++) {
+        aMean += this.accWindow[i];
+        gxMean += this.gyroWindow[i][0];
+        gyMean += this.gyroWindow[i][1];
+        gzMean += this.gyroWindow[i][2];
+      }
+      aMean /= recentN;
+      gxMean /= recentN;
+      gyMean /= recentN;
+      gzMean /= recentN;
+
+      let aVar = 0;
+      let gVar = 0;
+      for (let i = winLen - recentN; i < winLen; i++) {
+        const da = this.accWindow[i] - aMean;
+        aVar += da * da;
+        const dgx = this.gyroWindow[i][0] - gxMean;
+        const dgy = this.gyroWindow[i][1] - gyMean;
+        const dgz = this.gyroWindow[i][2] - gzMean;
+        gVar += dgx * dgx + dgy * dgy + dgz * dgz;
+      }
+      const aStd = Math.sqrt(aVar / recentN);
+      const gStd = Math.sqrt(gVar / recentN);
+
+      const corrMeanMag = Math.hypot(
+        gxMean - this.gyroBias[0],
+        gyMean - this.gyroBias[1],
+        gzMean - this.gyroBias[2]
+      );
+
+      // Low variance on both accel and gyro indicates the foot is physically stationary
+      const lowVarianceQuiet =
+        aMean > 0.45 &&
+        aStd / Math.max(0.5, aMean) < 0.05 &&
+        gStd < 5.0 &&
+        (!this.biasInitialized || corrMeanMag < 15.0 || Math.hypot(gxMean, gyMean, gzMean) < 45.0);
+
+      if (lowVarianceQuiet) {
+        this.stationaryHoldCount++;
+        this.stationary = true;
+        // ZARU: Snap initial bias quickly once quiet, then continuously adapt after 0.5s hold for thermal drift
+        if (
+          !this.biasInitialized ||
+          Math.hypot(
+            gxMean - this.gyroBias[0],
+            gyMean - this.gyroBias[1],
+            gzMean - this.gyroBias[2]
+          ) > 8.0
+        ) {
+          this.gyroBias = [gxMean, gyMean, gzMean];
+          this.biasInitialized = true;
+          this.zeroYawReference();
+        } else if (this.stationaryHoldCount >= 25) {
+          this.gyroBias = [
+            0.94 * this.gyroBias[0] + 0.06 * gxMean,
+            0.94 * this.gyroBias[1] + 0.06 * gyMean,
+            0.94 * this.gyroBias[2] + 0.06 * gzMean,
+          ];
+        }
+      } else {
+        this.stationaryHoldCount = 0;
+        this.stationary = false;
+      }
+    }
+
+    const corrGxDps = this.stationary ? 0 : gxDps - this.gyroBias[0];
+    const corrGyDps = this.stationary ? 0 : gyDps - this.gyroBias[1];
+    const corrGzDps = this.stationary ? 0 : gzDps - this.gyroBias[2];
+
+    let [q1, q2, q3, q4] = this.q;
+    const gx = corrGxDps * DEG2RAD;
+    const gy = corrGyDps * DEG2RAD;
+    const gz = corrGzDps * DEG2RAD;
+
+    // Rate of change of quaternion from bias-corrected gyroscope (0 when stationary -> zero yaw/angle drift!)
     let qDot1 = 0.5 * (-q2 * gx - q3 * gy - q4 * gz);
     let qDot2 = 0.5 * (q1 * gx + q3 * gz - q4 * gy);
     let qDot3 = 0.5 * (q1 * gy - q2 * gz + q4 * gx);
     let qDot4 = 0.5 * (q1 * gz + q2 * gy - q3 * gx);
 
-    // Only apply accelerometer feedback when close to 1g to avoid impact distortion
-    if (aNorm > 0.35 && aNorm < 2.2) {
+    // Apply gravity feedback whenever non-zero and either near 1g OR stationary (never shut off permanently!)
+    if (aNorm > 0.35 && (aNorm < 2.4 || this.stationary)) {
       const ax = axG / aNorm;
       const ay = ayG / aNorm;
       const az = azG / aNorm;
@@ -248,9 +392,10 @@ export class MadgwickAHRS {
         s3 /= sNorm;
         s4 /= sNorm;
 
-        // Slightly stronger weight when near static 1g
-        const gate = Math.max(0.25, 1 - Math.abs(aNorm - 1.0));
-        const gain = this.beta * gate;
+        const gate = this.stationary
+          ? 1.0
+          : Math.max(0.25, 1 - Math.min(0.75, Math.abs(aNorm - 1.0)));
+        const gain = (this.stationary ? Math.max(this.beta, 0.25) : this.beta) * gate;
         qDot1 -= gain * s1;
         qDot2 -= gain * s2;
         qDot3 -= gain * s3;
@@ -288,18 +433,27 @@ export function processFootSample(
     dtSec
   );
 
-  // Extract raw gravity-based pitch/roll relative to calibrated stance for fast, drift-free foot contact angles
+  const isStationary = ahrs.isStationary();
+  const [bx, by, bz] = ahrs.getGyroBiasDps();
+  const corrGx = isStationary ? 0 : sample.gxDps - bx;
+  const corrGy = isStationary ? 0 : sample.gyDps - by;
+  const corrGz = isStationary ? 0 : sample.gzDps - bz;
+
+  // Extract gravity-based pitch/roll relative to calibrated stance for drift-free foot contact angles
   const rawMag = Math.hypot(sample.axG, sample.ayG, sample.azG);
   const ahrsEuler = quatToEulerDeg(qRaw);
 
   let pitchDeg = ahrsEuler.pitchDeg - offsetPitch;
   let rollDeg = ahrsEuler.rollDeg - offsetRoll;
 
-  // When resting/moderate acceleration, blend with exact calibrated gravity tilt so mounting pitch (e.g. 32 deg) zeros out cleanly
-  if (rawMag > 0.6 && rawMag < 1.5) {
+  if ((rawMag > 0.6 && rawMag < 1.5) || isStationary) {
     const gEuler = gravityToOffsetEuler(sample.axG, sample.ayG, sample.azG);
-    pitchDeg = gEuler.pitchDeg - offsetPitch;
-    rollDeg = gEuler.rollDeg - offsetRoll;
+    const smoothed = ahrs.smoothStationaryAngles(
+      gEuler.pitchDeg - offsetPitch,
+      gEuler.rollDeg - offsetRoll
+    );
+    pitchDeg = smoothed.pitchDeg;
+    rollDeg = smoothed.rollDeg;
   }
 
   // Gravity vector in body frame from AHRS
@@ -312,18 +466,23 @@ export function processFootSample(
   const linAyG = sample.ayG - gravY;
   const linAzG = sample.azG - gravZ;
 
-  const accMagG = Math.hypot(sample.axG, sample.ayG, sample.azG);
-  const gyroMagDps = Math.hypot(sample.gxDps, sample.gyDps, sample.gzDps);
+  const accMagG = rawMag;
+  const gyroMagDps = Math.hypot(corrGx, corrGy, corrGz);
+  const yawDeg = ahrsEuler.yawDeg - ahrs.getYawZeroOffsetDeg();
 
   return {
     ...sample,
+    gxDps: corrGx,
+    gyDps: corrGy,
+    gzDps: corrGz,
     pitchDeg,
     rollDeg,
-    yawDeg: ahrsEuler.yawDeg,
+    yawDeg,
     linAxG,
     linAyG,
     linAzG,
     accMagG,
     gyroMagDps,
+    isStationary,
   };
 }

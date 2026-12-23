@@ -105,8 +105,17 @@ export function extractEventFeaturesFromWindow(
   const dom = domFoot === "right" ? right : left;
   const nonDom = domFoot === "right" ? left : right;
 
-  const bilateralDeltaTMs = Math.abs(left.peakTMs - right.peakTMs);
-  const leadingFoot: FootSide = left.peakTMs <= right.peakTMs ? "left" : "right";
+  const hasBothFeet = leftWindow.length > 0 && rightWindow.length > 0;
+  const bilateralDeltaTMs = hasBothFeet
+    ? Math.abs(left.peakTMs - right.peakTMs)
+    : 0;
+  const leadingFoot: FootSide = !hasBothFeet
+    ? leftWindow.length > 0
+      ? "left"
+      : "right"
+    : left.peakTMs <= right.peakTMs
+      ? "left"
+      : "right";
   const domIsLeading = leadingFoot === domFoot ? 1 : 0;
 
   const metrics: EventWindowMetrics = {

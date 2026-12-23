@@ -14,6 +14,7 @@ import {
   type ClassifierMode,
   type CoachReport,
   type DrillContext,
+  type FootSensorDiagnostics,
   type FootworkEvent,
   type Handedness,
   type ImuSample,
@@ -102,6 +103,10 @@ export default function HomePage() {
     maxPeakG: 0,
     maxRollDeg: 0,
   });
+  const [sensorDiagnostics, setSensorDiagnostics] = useState<{
+    left: FootSensorDiagnostics | null;
+    right: FootSensorDiagnostics | null;
+  }>({ left: null, right: null });
 
   const [sessions, setSessions] = useState<TrainingSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -118,6 +123,10 @@ export default function HomePage() {
   const analyzerRef = useRef(new FootworkAnalyzer("right"));
   const calibrationRef = useRef<CalibrationState>(createDefaultCalibration());
   const simTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const latestDiagRef = useRef<{
+    left: FootSensorDiagnostics | null;
+    right: FootSensorDiagnostics | null;
+  }>({ left: null, right: null });
 
   const isCalibratingRef = useRef(false);
   const calLeftBufRef = useRef<ImuSample[]>([]);
@@ -171,6 +180,21 @@ export default function HomePage() {
     return () => clearInterval(t);
   }, [isRecording]);
 
+  // Throttled ~6Hz flush of live raw G / ZUPT / range diagnostics (keeps 100Hz loop free of React re-renders)
+  useEffect(() => {
+    if (connectionSource === "none") {
+      setSensorDiagnostics({ left: null, right: null });
+      return;
+    }
+    const t = setInterval(() => {
+      setSensorDiagnostics({
+        left: latestDiagRef.current.left,
+        right: latestDiagRef.current.right,
+      });
+    }, 180);
+    return () => clearInterval(t);
+  }, [connectionSource]);
+
   const handleIncomingSample = useCallback((raw: ImuSample) => {
     if (isCalibratingRef.current) {
       if (raw.foot === "left") calLeftBufRef.current.push(raw);
@@ -180,6 +204,34 @@ export default function HomePage() {
     const ahrs = raw.foot === "left" ? leftAhrsRef.current : rightAhrsRef.current;
     const calSample = processFootSample(raw, calibrationRef.current, ahrs, 0.01);
     pushTelemetrySample(bufferRef.current, calSample);
+
+    const cond = alignerRef.current.getConditioner(raw.foot);
+    const condDiag = cond.getDiagnostics(
+      calSample.pitchDeg,
+      calSample.rollDeg,
+      Boolean(calSample.isStationary)
+    );
+    // In simulator mode (where pushBatch is bypassed), populate from calSample directly
+    const diag: FootSensorDiagnostics =
+      condDiag.updatedAtMs > 0
+        ? condDiag
+        : {
+            foot: raw.foot,
+            rawAccMagG: Math.round(calSample.accMagG * 100) / 100,
+            normAccMagG: Math.round(calSample.accMagG * 100) / 100,
+            axG: Math.round(calSample.axG * 100) / 100,
+            ayG: Math.round(calSample.ayG * 100) / 100,
+            azG: Math.round(calSample.azG * 100) / 100,
+            gyroMagDps: Math.round(calSample.gyroMagDps * 10) / 10,
+            pitchDeg: Math.round(calSample.pitchDeg * 10) / 10,
+            rollDeg: Math.round(calSample.rollDeg * 10) / 10,
+            isStationary: Boolean(calSample.isStationary),
+            scaleDivisor: 1,
+            rangeStatus: "16g_ok",
+            updatedAtMs: calSample.tMs,
+          };
+    if (raw.foot === "left") latestDiagRef.current.left = diag;
+    else latestDiagRef.current.right = diag;
 
     const evt = analyzerRef.current.pushSample(calSample);
     if (evt) {
@@ -227,7 +279,10 @@ export default function HomePage() {
     stopSimulator();
     const client = new WebSerialClient();
     alignerRef.current.reset();
+    leftAhrsRef.current.reset();
+    rightAhrsRef.current.reset();
     analyzerRef.current.reset();
+    latestDiagRef.current = { left: null, right: null };
     setLiveEvents([]);
     setLiveKpis({ steps: 0, lastDeltaTMs: 0, maxPeakG: 0, maxRollDeg: 0 });
 
@@ -281,9 +336,11 @@ export default function HomePage() {
     );
     calibrationRef.current = cal;
     setCalibration(cal);
+    alignerRef.current.reset();
     leftAhrsRef.current.reset();
     rightAhrsRef.current.reset();
     analyzerRef.current.reset();
+    latestDiagRef.current = { left: null, right: null };
     setLiveEvents([]);
     setLiveKpis({ steps: 0, lastDeltaTMs: 0, maxPeakG: 0, maxRollDeg: 0 });
     setConnectionSource("simulator");
@@ -334,6 +391,16 @@ export default function HomePage() {
         );
         calibrationRef.current = nextCal;
         setCalibration(nextCal);
+        // Reset Yaw reference ("固定姿勢重置 Reset Reference") and clear stale pre-calibration peak noise
+        leftAhrsRef.current.zeroYawReference();
+        rightAhrsRef.current.zeroYawReference();
+        if (!isRecordingRef.current) {
+          setLiveKpis((prev) => ({
+            ...prev,
+            maxPeakG: 0,
+            maxRollDeg: 0,
+          }));
+        }
         setIsCalibrating(false);
       }
     }, 100);
@@ -596,6 +663,7 @@ export default function HomePage() {
               singleFootWarning={singleFootWarning}
               liveEvents={liveEvents}
               liveKpis={liveKpis}
+              sensorDiagnostics={sensorDiagnostics}
               bufferRef={bufferRef}
               errorMessage={errorMessage}
               onChangeDrill={setDrillContext}

@@ -243,7 +243,7 @@ export function generateScenarioRawSamples(
             (isDom ? spec.ankleRollDeg : spec.ankleRollDeg * 0.6) *
             gEnv;
           gyroX += (foot === "right" ? 1 : -1) * spec.ankleRollDeg * 10 * gEnv;
-          gyroY += spec.domPitchMaxDeg * 11 * gEnv;
+          gyroY += Math.max(95, Math.abs(spec.domPitchMaxDeg) * 11) * gEnv;
           gyroZ += (isDom ? 1 : -1) * spec.yawRateDps * gEnv;
         }
       }

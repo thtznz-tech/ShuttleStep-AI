@@ -1,4 +1,9 @@
-import type { FootSide, ImuSample } from "@/types/badminton";
+import type {
+  FootSensorDiagnostics,
+  FootSide,
+  ImuSample,
+  ScaleRangeStatus,
+} from "@/types/badminton";
 
 // Shared protocol constants — verified against firmware/foot_node/protocol.h
 // and firmware/usb_receiver/protocol.h by src/__tests__/protocol.test.ts
@@ -173,6 +178,143 @@ export function parseSerialLine(rawLine: string): ParsedSerialLine {
   return { kind: "invalid", reason: "unknown_tag", raw: rawLine };
 }
 
+function median3(a: number, b: number, c: number): number {
+  if (a > b) {
+    if (b > c) return b;
+    return a > c ? c : a;
+  } else {
+    if (a > c) return a;
+    return b > c ? c : b;
+  }
+}
+
+/**
+ * Per-foot signal conditioner:
+ * 1) 3-tap causal median filter eliminates single-sample I2C bit-flip glitches (+/-16g spikes).
+ * 2) Quiet-period gravity norm detector automatically normalizes un-flashed +/-2g (8x), +/-4g (4x), or +/-8g (2x)
+ *    firmware streams back to 1.0g so resting streams never saturate Madgwick or trigger false steps.
+ */
+export class FootSignalConditioner {
+  private readonly foot: FootSide;
+  private prev2: ImuSample | null = null;
+  private prev1: ImuSample | null = null;
+  private quietMagWindow: number[] = [];
+  private scaleDivisor: 1 | 2 | 4 | 8 = 1;
+  private rangeStatus: ScaleRangeStatus = "16g_ok";
+  private lastRawAccMagG = 0;
+  private lastNormSample: ImuSample | null = null;
+
+  constructor(foot: FootSide) {
+    this.foot = foot;
+  }
+
+  reset(): void {
+    this.prev2 = null;
+    this.prev1 = null;
+    this.quietMagWindow = [];
+    this.scaleDivisor = 1;
+    this.rangeStatus = "16g_ok";
+    this.lastRawAccMagG = 0;
+    this.lastNormSample = null;
+  }
+
+  process(sample: ImuSample): ImuSample {
+    let med: ImuSample;
+    if (this.prev2 && this.prev1) {
+      med = {
+        ...sample,
+        axG: median3(this.prev2.axG, this.prev1.axG, sample.axG),
+        ayG: median3(this.prev2.ayG, this.prev1.ayG, sample.ayG),
+        azG: median3(this.prev2.azG, this.prev1.azG, sample.azG),
+        gxDps: median3(this.prev2.gxDps, this.prev1.gxDps, sample.gxDps),
+        gyDps: median3(this.prev2.gyDps, this.prev1.gyDps, sample.gyDps),
+        gzDps: median3(this.prev2.gzDps, this.prev1.gzDps, sample.gzDps),
+      };
+    } else {
+      med = { ...sample };
+    }
+    this.prev2 = this.prev1;
+    this.prev1 = sample;
+
+    const rawMag = Math.hypot(med.axG, med.ayG, med.azG);
+    this.lastRawAccMagG = rawMag;
+
+    this.quietMagWindow.push(rawMag);
+    if (this.quietMagWindow.length > 30) {
+      this.quietMagWindow.shift();
+    }
+
+    if (this.quietMagWindow.length >= 20) {
+      const n = this.quietMagWindow.length;
+      const mean = this.quietMagWindow.reduce((a, b) => a + b, 0) / n;
+      let varSum = 0;
+      for (let i = 0; i < n; i++) {
+        const d = this.quietMagWindow[i] - mean;
+        varSum += d * d;
+      }
+      const std = Math.sqrt(varSum / n);
+      // Stationary gravity signature: very low relative variance (< 4.5%)
+      if (mean > 0.5 && std / mean < 0.045) {
+        if (mean >= 6.4 && mean <= 10.2) {
+          this.scaleDivisor = 8;
+          this.rangeStatus = "2g_mismatch";
+        } else if (mean >= 3.3 && mean < 5.2) {
+          this.scaleDivisor = 4;
+          this.rangeStatus = "4g_mismatch";
+        } else if (mean >= 1.75 && mean < 2.6) {
+          this.scaleDivisor = 2;
+          this.rangeStatus = "8g_mismatch";
+        } else if (mean >= 0.72 && mean <= 1.32) {
+          this.scaleDivisor = 1;
+          this.rangeStatus = "16g_ok";
+        }
+      }
+    }
+
+    const div = this.scaleDivisor;
+    const normalized: ImuSample =
+      div === 1
+        ? med
+        : {
+            ...med,
+            axG: med.axG / div,
+            ayG: med.ayG / div,
+            azG: med.azG / div,
+            gxDps: med.gxDps / div,
+            gyDps: med.gyDps / div,
+            gzDps: med.gzDps / div,
+          };
+
+    this.lastNormSample = normalized;
+    return normalized;
+  }
+
+  getDiagnostics(
+    pitchDeg = 0,
+    rollDeg = 0,
+    isStationary = false
+  ): FootSensorDiagnostics {
+    const s = this.lastNormSample;
+    const normMag = s ? Math.hypot(s.axG, s.ayG, s.azG) : 0;
+    const gyroMag = s ? Math.hypot(s.gxDps, s.gyDps, s.gzDps) : 0;
+    return {
+      foot: this.foot,
+      rawAccMagG: Math.round(this.lastRawAccMagG * 100) / 100,
+      normAccMagG: Math.round(normMag * 100) / 100,
+      axG: s ? Math.round(s.axG * 100) / 100 : 0,
+      ayG: s ? Math.round(s.ayG * 100) / 100 : 0,
+      azG: s ? Math.round(s.azG * 100) / 100 : 0,
+      gyroMagDps: Math.round(gyroMag * 10) / 10,
+      pitchDeg: Math.round(pitchDeg * 10) / 10,
+      rollDeg: Math.round(rollDeg * 10) / 10,
+      isStationary,
+      scaleDivisor: this.scaleDivisor,
+      rangeStatus: this.rangeStatus,
+      updatedAtMs: s?.tMs ?? 0,
+    };
+  }
+}
+
 export interface StreamHealth {
   leftDropped: number;
   rightDropped: number;
@@ -190,6 +332,8 @@ export class DualFootStreamAligner {
   private rightLastTMs: number | null = null;
   private leftBuffer: ImuSample[] = [];
   private rightBuffer: ImuSample[] = [];
+  private leftConditioner = new FootSignalConditioner("left");
+  private rightConditioner = new FootSignalConditioner("right");
 
   reset(): void {
     this.lastLeftSeq = null;
@@ -200,9 +344,19 @@ export class DualFootStreamAligner {
     this.rightLastTMs = null;
     this.leftBuffer = [];
     this.rightBuffer = [];
+    this.leftConditioner.reset();
+    this.rightConditioner.reset();
+  }
+
+  getConditioner(foot: FootSide): FootSignalConditioner {
+    return foot === "left" ? this.leftConditioner : this.rightConditioner;
   }
 
   pushBatch(batch: ParsedBatchLine): ImuSample[] {
+    const conditioner =
+      batch.foot === "left" ? this.leftConditioner : this.rightConditioner;
+    const conditionedSamples = batch.samples.map((s) => conditioner.process(s));
+
     if (batch.foot === "left") {
       if (this.lastLeftSeq !== null) {
         const diff = (batch.seq - this.lastLeftSeq) & 0xffff;
@@ -211,10 +365,10 @@ export class DualFootStreamAligner {
         }
       }
       this.lastLeftSeq = batch.seq;
-      if (batch.samples.length > 0) {
-        this.leftLastTMs = batch.samples[batch.samples.length - 1].tMs;
+      if (conditionedSamples.length > 0) {
+        this.leftLastTMs = conditionedSamples[conditionedSamples.length - 1].tMs;
       }
-      this.leftBuffer.push(...batch.samples);
+      this.leftBuffer.push(...conditionedSamples);
     } else {
       if (this.lastRightSeq !== null) {
         const diff = (batch.seq - this.lastRightSeq) & 0xffff;
@@ -223,14 +377,14 @@ export class DualFootStreamAligner {
         }
       }
       this.lastRightSeq = batch.seq;
-      if (batch.samples.length > 0) {
-        this.rightLastTMs = batch.samples[batch.samples.length - 1].tMs;
+      if (conditionedSamples.length > 0) {
+        this.rightLastTMs = conditionedSamples[conditionedSamples.length - 1].tMs;
       }
-      this.rightBuffer.push(...batch.samples);
+      this.rightBuffer.push(...conditionedSamples);
     }
 
     // Emit chronologically sorted samples bounded to avoid unbounded growth
-    const merged = [...batch.samples];
+    const merged = [...conditionedSamples];
     if (this.leftBuffer.length > 200) this.leftBuffer.splice(0, this.leftBuffer.length - 200);
     if (this.rightBuffer.length > 200) this.rightBuffer.splice(0, this.rightBuffer.length - 200);
     return merged.sort((a, b) => a.tMs - b.tMs);

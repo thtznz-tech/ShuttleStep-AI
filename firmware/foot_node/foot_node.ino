@@ -19,7 +19,9 @@ static constexpr uint8_t MPU_REG_PWR_MGMT_1   = 0x6B;
 static constexpr uint8_t MPU_REG_WHO_AM_I     = 0x75;
 
 static constexpr double SYNC_SMOOTH_ALPHA = 0.2;
-static constexpr uint16_t CAL_SAMPLE_COUNT = 100;  // 1s at 100Hz
+static constexpr uint16_t CAL_SAMPLE_COUNT = 100;       // 1s at 100Hz
+static constexpr uint32_t ZUPT_HOLD_SAMPLES = 50;       // 0.5s continuous stationary for online bias update
+static constexpr uint32_t MPU_WATCHDOG_MS = 1000;       // 1Hz register brownout watchdog
 static constexpr uint32_t LED_BLINK_MS = 25;
 
 static const uint8_t kReceiverMac[6] = RECEIVER_MAC;
@@ -35,10 +37,17 @@ static bool gHasClockSync = false;
 static uint32_t gLastEpoch = 0;
 static int64_t gClockOffsetUs = 0;
 
-// Gyro bias in raw LSB counts
+// Gyro bias in post-scaled (+/-2000 dps) LSB counts
 static float gGyroBiasX = 0.0f;
 static float gGyroBiasY = 0.0f;
 static float gGyroBiasZ = 0.0f;
+
+// Automatic bit-shift fallback if a clone chip refuses +/-16g (0=16g, 1=8g, 2=4g, 3=2g)
+static uint8_t gRawScaleShift = 0;
+
+// Continuous 0.5s ZUPT & 1Hz register brownout watchdog state
+static uint32_t gStationaryCount = 0;
+static uint32_t gLastWatchdogMs = 0;
 
 // Batching state
 static FootBatchPacket gBatch;
@@ -131,44 +140,84 @@ static bool mpuReadRaw(ImuSampleRaw& out) {
   return true;
 }
 
+static bool configureMpuRegisters() {
+  // Soft reset then clean wakeup so power-on glitches never leave the chip in +/-2g default
+  mpuWriteReg(MPU_REG_PWR_MGMT_1, 0x80);
+  delay(80);
+  mpuWriteReg(MPU_REG_PWR_MGMT_1, 0x00);
+  delay(30);
+
+  for (uint8_t attempt = 0; attempt < 5; ++attempt) {
+    bool ok = true;
+    ok &= mpuWriteReg(MPU_REG_PWR_MGMT_1, 0x01);          // PLL with X gyro clock
+    delay(15);
+    ok &= mpuWriteReg(MPU_REG_CONFIG, DLPF_CONFIG_VAL);   // ~42/44Hz DLPF (0x03)
+    ok &= mpuWriteReg(MPU_REG_SMPLRT_DIV, SMPLRT_DIV_VAL);// 100Hz
+    ok &= mpuWriteReg(MPU_REG_GYRO_CONFIG, GYRO_CONFIG_VAL);   // +/-2000 dps (0x18)
+    ok &= mpuWriteReg(MPU_REG_ACCEL_CONFIG, ACCEL_CONFIG_VAL); // +/-16g (0x18)
+    delay(10);
+
+    uint8_t pwrCfg = 0xFF;
+    uint8_t gyrCfg = 0x00;
+    uint8_t accCfg = 0x00;
+    bool rbOk = mpuReadBytes(MPU_REG_PWR_MGMT_1, &pwrCfg, 1) &&
+                mpuReadBytes(MPU_REG_GYRO_CONFIG, &gyrCfg, 1) &&
+                mpuReadBytes(MPU_REG_ACCEL_CONFIG, &accCfg, 1);
+
+    if (ok && rbOk && (pwrCfg & 0x40) == 0 &&
+        (accCfg & 0x18) == 0x18 && (gyrCfg & 0x18) == 0x18) {
+      Serial.printf("[MPU] Verified +/-16g & +/-2000dps (ACC=0x%02X GYR=0x%02X)\n",
+                    accCfg, gyrCfg);
+      return true;
+    }
+    delay(20);
+  }
+
+  Serial.println("[MPU] WARN: Could not verify 0x18 full-scale readback (clone fallback active).");
+  return true;
+}
+
 static bool initMpu6050() {
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
-  Wire.setClock(400000);
-  delay(20);
+  Wire.setClock(400000);  // 400kHz Fast Mode minimizes bus occupancy during wireless TX
+  delay(30);
 
   uint8_t whoAmI = 0;
   bool whoOk = mpuReadBytes(MPU_REG_WHO_AM_I, &whoAmI, 1);
   if (!whoOk) {
     Serial.printf("[MPU] WARN: WHO_AM_I read failed at 0x%02X (SDA=%d, SCL=%d)\n",
                   MPU6050_ADDR, PIN_I2C_SDA, PIN_I2C_SCL);
+    return false;
   } else if (whoAmI == 0x68 || whoAmI == 0x70 || whoAmI == 0x72) {
     Serial.printf("[MPU] WHO_AM_I=0x%02X OK\n", whoAmI);
   } else {
     Serial.printf("[MPU] WARN: Unexpected WHO_AM_I=0x%02X (continuing)\n", whoAmI);
   }
 
-  bool ok = true;
-  ok &= mpuWriteReg(MPU_REG_PWR_MGMT_1, 0x01);  // PLL with X gyro clock
-  delay(10);
-  ok &= mpuWriteReg(MPU_REG_CONFIG, DLPF_CONFIG_VAL);         // ~44Hz DLPF
-  ok &= mpuWriteReg(MPU_REG_SMPLRT_DIV, SMPLRT_DIV_VAL);      // 100Hz
-  ok &= mpuWriteReg(MPU_REG_GYRO_CONFIG, GYRO_CONFIG_VAL);    // +/-2000 dps
-  ok &= mpuWriteReg(MPU_REG_ACCEL_CONFIG, ACCEL_CONFIG_VAL);  // +/-16g
-  delay(20);
+  return configureMpuRegisters();
+}
 
-  if (!ok) {
-    Serial.println("[MPU] ERROR: Register initialization failed.");
+static void checkMpuWatchdog() {
+  uint8_t pwrCfg = 0;
+  uint8_t accCfg = 0;
+  if (!mpuReadBytes(MPU_REG_PWR_MGMT_1, &pwrCfg, 1) ||
+      !mpuReadBytes(MPU_REG_ACCEL_CONFIG, &accCfg, 1)) {
+    return;
   }
-  return ok;
+  // If brownout reset put chip to sleep or wiped +/-16g back to +/-2g (0x00), self-heal immediately
+  if ((pwrCfg & 0x40) != 0 || (gRawScaleShift == 0 && (accCfg & 0x18) != 0x18)) {
+    Serial.printf("[MPU] Watchdog detected register reset (PWR=0x%02X ACC=0x%02X), re-initializing!\n",
+                  pwrCfg, accCfg);
+    configureMpuRegisters();
+  }
 }
 
 static void calibrateGyroBias() {
-  Serial.println("[CAL] Keep foot still for 1s gyro bias calibration...");
+  Serial.println("[CAL] Keep foot still for 1s gyro bias & scale verification...");
   triggerLedBlink(1000);
 
-  int64_t sumX = 0;
-  int64_t sumY = 0;
-  int64_t sumZ = 0;
+  int64_t sumAx = 0, sumAy = 0, sumAz = 0;
+  int64_t sumGx = 0, sumGy = 0, sumGz = 0;
   uint16_t valid = 0;
   ImuSampleRaw s;
 
@@ -180,25 +229,46 @@ static void calibrateGyroBias() {
     nextUs += SAMPLE_INTERVAL_US;
 
     if (mpuReadRaw(s)) {
-      sumX += s.gx;
-      sumY += s.gy;
-      sumZ += s.gz;
+      sumAx += s.ax;
+      sumAy += s.ay;
+      sumAz += s.az;
+      sumGx += s.gx;
+      sumGy += s.gy;
+      sumGz += s.gz;
       ++valid;
     }
   }
 
   if (valid > 0) {
-    gGyroBiasX = (float)sumX / (float)valid;
-    gGyroBiasY = (float)sumY / (float)valid;
-    gGyroBiasZ = (float)sumZ / (float)valid;
-    Serial.printf("[CAL] Done (%u samples). Bias LSB: gx=%.2f gy=%.2f gz=%.2f\n",
-                  valid, gGyroBiasX, gGyroBiasY, gGyroBiasZ);
+    float meanAx = (float)sumAx / (float)valid;
+    float meanAy = (float)sumAy / (float)valid;
+    float meanAz = (float)sumAz / (float)valid;
+    float restAccNorm = sqrtf(meanAx * meanAx + meanAy * meanAy + meanAz * meanAz);
+
+    // Detect if a stubborn clone ignored +/-16g and is outputting +/-2g (16384), +/-4g (8192), or +/-8g (4096)
+    if (restAccNorm > 12000.0f) {
+      gRawScaleShift = 3;
+    } else if (restAccNorm > 6000.0f) {
+      gRawScaleShift = 2;
+    } else if (restAccNorm > 3200.0f) {
+      gRawScaleShift = 1;
+    } else {
+      gRawScaleShift = 0;
+    }
+
+    float scaleDiv = (float)(1U << gRawScaleShift);
+    gGyroBiasX = ((float)sumGx / (float)valid) / scaleDiv;
+    gGyroBiasY = ((float)sumGy / (float)valid) / scaleDiv;
+    gGyroBiasZ = ((float)sumGz / (float)valid) / scaleDiv;
+    Serial.printf("[CAL] Done (%u samples). restNorm=%.1f shift=%u Bias LSB: gx=%.2f gy=%.2f gz=%.2f\n",
+                  valid, restAccNorm, (unsigned)gRawScaleShift, gGyroBiasX, gGyroBiasY, gGyroBiasZ);
   } else {
     Serial.println("[CAL] WARN: No valid samples during calibration; keeping previous bias.");
   }
 
   setLed(false);
   gLedOn = false;
+  gStationaryCount = 0;
   gBatchIndex = 0;
   gNextSampleUs = micros() + SAMPLE_INTERVAL_US;
 }
@@ -340,13 +410,17 @@ void setup() {
                 FOOT_SIDE == 0 ? "LEFT" : "RIGHT",
                 BOARD_PROFILE);
 
+  // IMPORTANT: Bring up Wi-Fi / ESP-NOW radio FIRST and let power rails settle (100ms)
+  // so the ~350mA RF calibration current burst cannot brown-out reset MPU6050 back to +/-2g!
+  initEspNow();
+  delay(100);
+
   gMpuReady = initMpu6050();
   if (gMpuReady) {
     calibrateGyroBias();
   }
 
-  initEspNow();
-
+  gLastWatchdogMs = millis();
   gNextSampleUs = micros() + SAMPLE_INTERVAL_US;
 }
 
@@ -369,9 +443,45 @@ void loop() {
     return;
   }
 
+  // 1Hz register brownout watchdog (checked between batches to keep intra-batch jitter zero)
+  if (gBatchIndex == 0 && (uint32_t)(millis() - gLastWatchdogMs) >= MPU_WATCHDOG_MS) {
+    gLastWatchdogMs = millis();
+    checkMpuWatchdog();
+  }
+
   ImuSampleRaw sample;
   if (!mpuReadRaw(sample)) {
     return;
+  }
+
+  if (gRawScaleShift > 0) {
+    sample.ax = (int16_t)(sample.ax >> gRawScaleShift);
+    sample.ay = (int16_t)(sample.ay >> gRawScaleShift);
+    sample.az = (int16_t)(sample.az >> gRawScaleShift);
+    sample.gx = (int16_t)(sample.gx >> gRawScaleShift);
+    sample.gy = (int16_t)(sample.gy >> gRawScaleShift);
+    sample.gz = (int16_t)(sample.gz >> gRawScaleShift);
+  }
+
+  // 0.5-second continuous ZUPT dynamic gyro bias update to cancel body-heat thermal drift
+  float rawGx = (float)sample.gx;
+  float rawGy = (float)sample.gy;
+  float rawGz = (float)sample.gz;
+  float accNorm = sqrtf((float)sample.ax * (float)sample.ax +
+                        (float)sample.ay * (float)sample.ay +
+                        (float)sample.az * (float)sample.az);
+  if (fabsf(accNorm - ACCEL_LSB_PER_G) < 180.0f &&
+      fabsf(rawGx - gGyroBiasX) < 164.0f &&
+      fabsf(rawGy - gGyroBiasY) < 164.0f &&
+      fabsf(rawGz - gGyroBiasZ) < 164.0f) {
+    gStationaryCount++;
+    if (gStationaryCount >= ZUPT_HOLD_SAMPLES) {
+      gGyroBiasX = 0.995f * gGyroBiasX + 0.005f * rawGx;
+      gGyroBiasY = 0.995f * gGyroBiasY + 0.005f * rawGy;
+      gGyroBiasZ = 0.995f * gGyroBiasZ + 0.005f * rawGz;
+    }
+  } else {
+    gStationaryCount = 0;
   }
 
   // Subtract gyro bias and clamp to int16_t

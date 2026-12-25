@@ -14,7 +14,7 @@
 
 // 0 = LEFT foot, 1 = RIGHT foot
 #ifndef FOOT_SIDE
-#define FOOT_SIDE 0
+#define FOOT_SIDE 1
 #endif
 
 // Broadcast by default so flashing works out of the box.
@@ -43,9 +43,8 @@
   #define PIN_I2C_SCL     5
   #define LED_PIN         8
   #define LED_ACTIVE_LOW  1
-  // SuperMini ceramic antenna & 1S LiPo stability: 8.5dBm avoids RF brownout/packet drop.
-  // Change to WIFI_POWER_11dBm or WIFI_POWER_15dBm only if you need longer court range.
-  #define ESPNOW_TX_POWER WIFI_POWER_8_5dBm
+  // SuperMini ceramic antenna & 1S LiPo balance: 13dBm cuts body-shadow packet loss while avoiding 19.5dBm RF brownout.
+  #define ESPNOW_TX_POWER WIFI_POWER_13dBm
 #elif BOARD_PROFILE == BOARD_ESP32_WROOM32
   #define PIN_I2C_SDA    21
   #define PIN_I2C_SCL    22

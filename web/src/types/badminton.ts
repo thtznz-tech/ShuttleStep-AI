@@ -110,12 +110,37 @@ export interface ImuSample {
   gxDps: number;
   gyDps: number;
   gzDps: number;
+  scaleBlanking?: boolean;
+  busFault?: boolean;
 }
 
 export interface FootOrientation {
   pitchDeg: number; // + = toe up (heel strike), - = toe down (forefoot/push-off)
-  rollDeg: number;  // + = lateral/eversion (right foot) / check abs for ankle roll risk
+  rollDeg: number;  // + = right edge down (lateral inversion on RIGHT foot; medial eversion on LEFT foot)
   yawDeg: number;   // relative heading drift
+}
+
+// Clinical shoe-mounted IMU lateral ankle inversion thresholds (only meaningful under ground-impact loading)
+export const ANKLE_INVERSION_WARN_DEG = 22;
+export const ANKLE_INVERSION_DANGER_DEG = 27;
+export const ANKLE_IMPACT_LOAD_MIN_G = 2.35;
+
+/**
+ * Computes effective ankle sprain-risk roll angle (degrees):
+ * - Lateral inversion (outer shoe edge rolling under: +rollDeg on RIGHT foot, -rollDeg on LEFT foot)
+ *   carries 1.0x clinical weight (accounts for >85% of badminton lateral ankle sprains).
+ * - Medial eversion / pronation (inner edge touching floor: -rollDeg on RIGHT, +rollDeg on LEFT)
+ *   occurs naturally on the trailing foot during wide lunges and is discounted by 0.52x.
+ */
+export function computeEffectiveInversionDeg(
+  foot: FootSide,
+  rollDeg: number
+): number {
+  const signedLateralInversion = foot === "right" ? rollDeg : -rollDeg;
+  if (signedLateralInversion >= 0) {
+    return signedLateralInversion;
+  }
+  return Math.abs(signedLateralInversion) * 0.52;
 }
 
 export type ScaleRangeStatus =
@@ -137,6 +162,7 @@ export interface FootSensorDiagnostics {
   isStationary: boolean;
   scaleDivisor: 1 | 2 | 4 | 8;
   rangeStatus: ScaleRangeStatus;
+  busFault?: boolean;
   updatedAtMs: number;
 }
 

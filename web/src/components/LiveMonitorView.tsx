@@ -13,6 +13,7 @@ import {
   Zap,
 } from "lucide-react";
 import {
+  ANKLE_INVERSION_WARN_DEG,
   ANOMALY_LABELS,
   DRILL_CONTEXTS,
   DRILL_LABELS,
@@ -318,6 +319,11 @@ export function LiveMonitorView({
                     <span className="font-semibold text-slate-200">{label} 即時感測診斷</span>
                     {d ? (
                       <div className="flex items-center gap-1.5">
+                        {d.busFault && (
+                          <span className="rounded-md bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-medium text-rose-200">
+                            I²C 雜訊保護中
+                          </span>
+                        )}
                         <span
                           className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
                             d.isStationary
@@ -400,10 +406,12 @@ export function LiveMonitorView({
           </div>
         </div>
         <div className="panel-card rounded-2xl p-4">
-          <div className="text-xs text-slate-400">最大腳踝翻轉角</div>
+          <div className="text-xs text-slate-400">最大落地內翻角</div>
           <div
             className={`mt-1 text-2xl font-bold tabular-nums ${
-              liveKpis.maxRollDeg >= 16 ? "text-rose-400" : "text-emerald-300"
+              liveKpis.maxRollDeg >= ANKLE_INVERSION_WARN_DEG
+                ? "text-rose-400"
+                : "text-emerald-300"
             }`}
           >
             {liveKpis.maxRollDeg > 0 ? liveKpis.maxRollDeg.toFixed(1) : "--"}

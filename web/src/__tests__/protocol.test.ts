@@ -53,11 +53,12 @@ describe("protocol firmware parity & parsing", () => {
     );
 
     expect(footCfg).toMatch(/#define\s+BOARD_PROFILE\s+BOARD_ESP32C3_SUPERMINI/);
-    expect(footCfg).toContain("ESPNOW_TX_POWER WIFI_POWER_8_5dBm");
+    expect(footCfg).toContain("ESPNOW_TX_POWER WIFI_POWER_13dBm");
     expect(footIno).toContain("WiFi.setTxPower(ESPNOW_TX_POWER)");
     expect(footIno).toContain("WiFi.setSleep(false)");
     expect(footIno).toContain("checkMpuWatchdog()");
     expect(footIno).toContain("ZUPT_HOLD_SAMPLES");
+    expect(footIno).toContain("median3Int16");
     // Ensure initEspNow() runs BEFORE initMpu6050() in setup() to avoid RF current brownout reset
     const setupIdx = footIno.indexOf("void setup()");
     const nowCallIdx = footIno.indexOf("initEspNow();", setupIdx);

@@ -12,6 +12,7 @@ import {
   Video,
 } from "lucide-react";
 import {
+  ANKLE_INVERSION_WARN_DEG,
   ANOMALY_LABELS,
   DRILL_LABELS,
   FOOTWORK_CLASSES,
@@ -325,10 +326,12 @@ export function CoachReportView({
                 </div>
               </div>
               <div className="rounded-xl bg-slate-900/70 p-3">
-                <div className="text-[11px] text-slate-400">最大翻轉角</div>
+                <div className="text-[11px] text-slate-400">最大落地內翻</div>
                 <div
                   className={`mt-1 text-lg font-bold tabular-nums ${
-                    summary.maxAnkleRollDeg >= 16 ? "text-rose-400" : "text-emerald-300"
+                    summary.maxAnkleRollDeg >= ANKLE_INVERSION_WARN_DEG
+                      ? "text-rose-400"
+                      : "text-emerald-300"
                   }`}
                 >
                   {summary.maxAnkleRollDeg}°

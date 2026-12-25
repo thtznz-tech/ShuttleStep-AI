@@ -1,5 +1,5 @@
 import type { CalibratedSample, FootSide, Handedness } from "@/types/badminton";
-import { FEATURE_NAMES } from "@/types/badminton";
+import { FEATURE_NAMES, computeEffectiveInversionDeg } from "@/types/badminton";
 
 export interface EventWindowMetrics {
   leftPeakG: number;
@@ -56,16 +56,25 @@ function statsForFoot(samples: CalibratedSample[]) {
   let gyroSqSum = 0;
   let yawIntDeg = 0;
 
+  // First locate peak impact timestamp so ankle inversion roll is evaluated during weight-bearing contact
   for (let i = 0; i < samples.length; i++) {
-    const s = samples[i];
-    if (s.accMagG > peakG) {
-      peakG = s.accMagG;
+    if (samples[i].accMagG > peakG) {
+      peakG = samples[i].accMagG;
       peakIdx = i;
     }
+  }
+  const footPeakTMs = samples[peakIdx].tMs;
+
+  for (let i = 0; i < samples.length; i++) {
+    const s = samples[i];
     if (s.pitchDeg > pitchMax) pitchMax = s.pitchDeg;
     if (s.pitchDeg < pitchMin) pitchMin = s.pitchDeg;
-    const rollAbs = Math.abs(s.rollDeg);
-    if (rollAbs > rollAbsMax) rollAbsMax = rollAbs;
+    // Measure effective lateral inversion roll ONLY within weight-bearing contact window (+/-95ms around impact or >=1.45g)
+    // so mid-air leg-swing tilt never inflates ankle sprain risk metrics
+    if (Math.abs(s.tMs - footPeakTMs) <= 95 || s.accMagG >= 1.45) {
+      const effInversion = computeEffectiveInversionDeg(s.foot, s.rollDeg);
+      if (effInversion > rollAbsMax) rollAbsMax = effInversion;
+    }
     const yawRateAbs = Math.abs(s.gzDps);
     if (yawRateAbs > yawRateAbsMax) yawRateAbsMax = yawRateAbs;
     if (s.accMagG < 0.72) airSamples++;

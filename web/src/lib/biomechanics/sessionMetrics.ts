@@ -1,4 +1,6 @@
 import {
+  ANKLE_INVERSION_DANGER_DEG,
+  ANKLE_INVERSION_WARN_DEG,
   ANOMALY_LABELS,
   FOOTWORK_CLASSES,
   FOOTWORK_LABELS,
@@ -133,7 +135,11 @@ export function computeSessionSummary(
   const radar: RadarScores = {
     splitSync: clampScore(100 - Math.max(0, avgSplitStepDeltaMs - 14) * 1.45),
     impactAbsorption: clampScore(100 - Math.max(0, avgBrakingPeakG - 5.0) * 11.5),
-    ankleStability: clampScore(100 - Math.max(0, avgAnkleRollDeg - 7.5) * 4.5 - Math.max(0, maxAnkleRollDeg - 17) * 1.8),
+    ankleStability: clampScore(
+      100 -
+        Math.max(0, avgAnkleRollDeg - 9.5) * 3.8 -
+        Math.max(0, maxAnkleRollDeg - ANKLE_INVERSION_WARN_DEG) * 2.2
+    ),
     cadenceRhythm: clampScore(100 - Math.max(0, cv - 0.14) * 115),
     bilateralSymmetry: clampScore(100 - Math.max(0, asymmetryPct - 6) * 2.2),
   };
@@ -295,17 +301,17 @@ export function generateOfflineRuleCoachReport(
     });
   }
 
-  if (summary.maxAnkleRollDeg >= 16) {
+  if (summary.maxAnkleRollDeg >= ANKLE_INVERSION_WARN_DEG) {
     weaknesses.push({
-      title: "急停與弓箭步腳踝翻轉角偏大",
-      severity: summary.maxAnkleRollDeg >= 21 ? "high" : "medium",
-      injuryRisk: "外側翻轉超過 16° 為羽球急性踝關節內翻扭傷的高風險警戒區。",
+      title: "急停與弓箭步落地腳踝內翻角偏大",
+      severity: summary.maxAnkleRollDeg >= ANKLE_INVERSION_DANGER_DEG ? "high" : "medium",
+      injuryRisk: `負重落地外側內翻超過 ${ANKLE_INVERSION_WARN_DEG}° 為羽球急性踝關節內翻扭傷的高風險警戒區。`,
       rootCause: "煞車腳掌外緣著地未對齊行進方向，或疲勞後腓骨長短肌穩定力下降。",
-      evidence: `最大翻轉角達 ${summary.maxAnkleRollDeg}°（平均 ${summary.avgAnkleRollDeg}°）。`,
+      evidence: `最大有效落地內翻角達 ${summary.maxAnkleRollDeg}°（平均 ${summary.avgAnkleRollDeg}°）。`,
     });
     drillPlans.push({
       name: "慢動作上網弓箭步對齊練習",
-      target: "保持腳尖與膝蓋同向，將最大翻轉角降至 < 14°",
+      target: "保持腳尖與膝蓋同向，將最大落地內翻角降至 < 18°",
       setsReps: "3 組 × 每側 10 次",
       cue: "先以腳跟輕滾過前腳掌，感受足弓吃力而非鞋外側頂地。",
     });

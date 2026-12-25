@@ -29,7 +29,7 @@ const BOARDS: BoardSpec[] = [
     scl: "GPIO 5",
     led: "GPIO 8 (低電位亮)",
     cdcFlag: "Enabled",
-    note: "已避開 GPIO 8 內建 LED 衝突改接 GPIO 4/5，並預設 WIFI_POWER_8_5dBm 與關閉 Wi-Fi 省電避免斷線。",
+    note: "已避開 GPIO 8 內建 LED 衝突改接 GPIO 4/5，預設 WIFI_POWER_13dBm 兼顧穿透距離與防壓降，並內建 MCU 3 點中位數除突波。",
   },
   {
     id: "wroom32",
@@ -77,7 +77,7 @@ export function HardwareGuideView() {
           </div>
           <div className="mt-1 text-base font-bold text-white">ESP32-C3 SuperMini</div>
           <p className="mt-1 text-xs text-slate-300">
-            `SDA = GPIO 4`、`SCL = GPIO 5`、`LED = GPIO 8`（低電位亮）。已預設 `WIFI_POWER_8_5dBm` 防壓降斷線，LiPo 電池請外接 TP4056 充放電保護模組。
+            `SDA = GPIO 4`、`SCL = GPIO 5`、`LED = GPIO 8`（低電位亮）。預設 `WIFI_POWER_13dBm` 兼顧抗遮蔽距離與防壓降重置，LiPo 電池請外接 TP4056 充放電保護模組。
           </p>
         </div>
         <div className="panel-card rounded-2xl border-sky-500/35 p-4">

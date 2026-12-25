@@ -1,15 +1,43 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { CalibratedSample } from "@/types/badminton";
+import {
+  ANKLE_IMPACT_LOAD_MIN_G,
+  ANKLE_INVERSION_DANGER_DEG,
+  ANKLE_INVERSION_WARN_DEG,
+  computeEffectiveInversionDeg,
+  type CalibratedSample,
+} from "@/types/badminton";
+
+export type ShoeInversionAlert = "none" | "warn" | "danger";
+
+export interface ShoeVisualState {
+  pitchDeg: number;
+  rollDeg: number;
+  yawDeg: number;
+  effInversionDeg: number;
+  recentImpactG: number;
+  alert: ShoeInversionAlert;
+}
 
 export interface TelemetryBufferRef {
   leftAcc: number[];
   rightAcc: number[];
   leftRoll: number[];
   rightRoll: number[];
-  leftOrientation: { pitchDeg: number; rollDeg: number; yawDeg: number };
-  rightOrientation: { pitchDeg: number; rollDeg: number; yawDeg: number };
+  leftOrientation: ShoeVisualState;
+  rightOrientation: ShoeVisualState;
+}
+
+function createInitialShoeState(): ShoeVisualState {
+  return {
+    pitchDeg: 0,
+    rollDeg: 0,
+    yawDeg: 0,
+    effInversionDeg: 0,
+    recentImpactG: 1,
+    alert: "none",
+  };
 }
 
 export function createTelemetryBuffer(size = 240): TelemetryBufferRef {
@@ -18,9 +46,40 @@ export function createTelemetryBuffer(size = 240): TelemetryBufferRef {
     rightAcc: new Array<number>(size).fill(1),
     leftRoll: new Array<number>(size).fill(0),
     rightRoll: new Array<number>(size).fill(0),
-    leftOrientation: { pitchDeg: 0, rollDeg: 0, yawDeg: 0 },
-    rightOrientation: { pitchDeg: 0, rollDeg: 0, yawDeg: 0 },
+    leftOrientation: createInitialShoeState(),
+    rightOrientation: createInitialShoeState(),
   };
+}
+
+function updateShoeVisualState(
+  ori: ShoeVisualState,
+  sample: CalibratedSample
+): void {
+  const effInversionDeg = computeEffectiveInversionDeg(
+    sample.foot,
+    sample.rollDeg
+  );
+  const recentImpactG = sample.isStationary
+    ? Math.max(1.0, ori.recentImpactG * 0.86)
+    : Math.max(sample.accMagG, ori.recentImpactG * 0.94);
+
+  // Ankle sprain alert triggers ONLY under genuine ground-impact loading (>= 2.35g) with lateral inversion >= 22 deg.
+  // Sitting in a chair, lifting/tilting an unloaded shoe in mid-air, or trailing-foot medial drag stays calm ("none").
+  let alert: ShoeInversionAlert = "none";
+  if (!sample.isStationary && recentImpactG >= ANKLE_IMPACT_LOAD_MIN_G) {
+    if (effInversionDeg >= ANKLE_INVERSION_DANGER_DEG) {
+      alert = "danger";
+    } else if (effInversionDeg >= ANKLE_INVERSION_WARN_DEG) {
+      alert = "warn";
+    }
+  }
+
+  ori.pitchDeg = sample.pitchDeg;
+  ori.rollDeg = sample.rollDeg;
+  ori.yawDeg = sample.yawDeg;
+  ori.effInversionDeg = effInversionDeg;
+  ori.recentImpactG = recentImpactG;
+  ori.alert = alert;
 }
 
 export function pushTelemetrySample(
@@ -32,17 +91,13 @@ export function pushTelemetrySample(
     buf.leftAcc.push(sample.accMagG);
     buf.leftRoll.shift();
     buf.leftRoll.push(sample.rollDeg);
-    buf.leftOrientation.pitchDeg = sample.pitchDeg;
-    buf.leftOrientation.rollDeg = sample.rollDeg;
-    buf.leftOrientation.yawDeg = sample.yawDeg;
+    updateShoeVisualState(buf.leftOrientation, sample);
   } else {
     buf.rightAcc.shift();
     buf.rightAcc.push(sample.accMagG);
     buf.rightRoll.shift();
     buf.rightRoll.push(sample.rollDeg);
-    buf.rightOrientation.pitchDeg = sample.pitchDeg;
-    buf.rightOrientation.rollDeg = sample.rollDeg;
-    buf.rightOrientation.yawDeg = sample.yawDeg;
+    updateShoeVisualState(buf.rightOrientation, sample);
   }
 }
 
@@ -84,22 +139,26 @@ export function LiveWaveformCanvas({ bufferRef, mode }: LiveWaveformCanvasProps)
       const plotW = width - pad.left - pad.right;
       const plotH = height - pad.top - pad.bottom;
 
-      const minY = mode === "acc" ? 0 : -35;
-      const maxY = mode === "acc" ? 12 : 35;
+      const minY = mode === "acc" ? 0 : -36;
+      const maxY = mode === "acc" ? 12 : 36;
       const yToPx = (val: number) => {
         const clamped = Math.max(minY, Math.min(maxY, val));
         return pad.top + ((maxY - clamped) / (maxY - minY)) * plotH;
       };
 
       // Horizontal grid lines
-      const ticks = mode === "acc" ? [0, 3, 6, 9, 12] : [-30, -16, 0, 16, 30];
+      const ticks =
+        mode === "acc"
+          ? [0, 3, 6, 9, 12]
+          : [-32, -ANKLE_INVERSION_WARN_DEG, 0, ANKLE_INVERSION_WARN_DEG, 32];
       ctx.font = "11px ui-monospace, monospace";
       ctx.textAlign = "right";
       ctx.textBaseline = "middle";
 
       for (const tick of ticks) {
         const y = yToPx(tick);
-        const isDanger = mode === "roll" && Math.abs(tick) === 16;
+        const isDanger =
+          mode === "roll" && Math.abs(tick) === ANKLE_INVERSION_WARN_DEG;
         const isBrakeRef = mode === "acc" && tick === 9;
         ctx.strokeStyle = isDanger
           ? "rgba(244, 63, 94, 0.55)"
@@ -150,7 +209,11 @@ export function LiveWaveformCanvas({ bufferRef, mode }: LiveWaveformCanvasProps)
       ctx.fillText("● 右腳", pad.left + 64, 11);
       if (mode === "roll") {
         ctx.fillStyle = "#FB7185";
-        ctx.fillText("--- ±16° 扭傷警戒", pad.left + 120, 11);
+        ctx.fillText(
+          `--- ±${ANKLE_INVERSION_WARN_DEG}° 落地內翻警戒`,
+          pad.left + 120,
+          11
+        );
       }
 
       rafId = requestAnimationFrame(render);

@@ -102,6 +102,20 @@ static inline int16_t clampInt16(int32_t v) {
   return (int16_t)v;
 }
 
+static inline int16_t median3Int16(int16_t a, int16_t b, int16_t c) {
+  if (a > b) {
+    if (b > c) return b;
+    return (a > c) ? c : a;
+  } else {
+    if (a > c) return a;
+    return (b > c) ? c : b;
+  }
+}
+
+static bool gHasMedHistory = false;
+static ImuSampleRaw gMedPrev2;
+static ImuSampleRaw gMedPrev1;
+
 static bool mpuWriteReg(uint8_t reg, uint8_t val) {
   Wire.beginTransmission(MPU6050_ADDR);
   Wire.write(reg);
@@ -128,15 +142,32 @@ static bool mpuReadBytes(uint8_t reg, uint8_t* buf, uint8_t len) {
 static bool mpuReadRaw(ImuSampleRaw& out) {
   uint8_t raw[14];
   if (!mpuReadBytes(MPU_REG_ACCEL_XOUT_H, raw, sizeof(raw))) {
+    // 150us backoff retry in case I2C read collided with an ESP-NOW RF current pulse
+    delayMicroseconds(150);
+    if (!mpuReadBytes(MPU_REG_ACCEL_XOUT_H, raw, sizeof(raw))) {
+      return false;
+    }
+  }
+  int16_t ax = (int16_t)((raw[0] << 8) | raw[1]);
+  int16_t ay = (int16_t)((raw[2] << 8) | raw[3]);
+  int16_t az = (int16_t)((raw[4] << 8) | raw[5]);
+  // raw[6..7] = temperature (unused)
+  int16_t gx = (int16_t)((raw[8] << 8) | raw[9]);
+  int16_t gy = (int16_t)((raw[10] << 8) | raw[11]);
+  int16_t gz = (int16_t)((raw[12] << 8) | raw[13]);
+
+  // Reject dead sleep reads (all 0x0000) and floating pullup NACK reads (all 0xFFFF = -1)
+  if ((ax == 0 && ay == 0 && az == 0 && gx == 0 && gy == 0 && gz == 0) ||
+      (ax == -1 && ay == -1 && az == -1 && gx == -1 && gy == -1 && gz == -1)) {
     return false;
   }
-  out.ax = (int16_t)((raw[0] << 8) | raw[1]);
-  out.ay = (int16_t)((raw[2] << 8) | raw[3]);
-  out.az = (int16_t)((raw[4] << 8) | raw[5]);
-  // raw[6..7] = temperature (unused)
-  out.gx = (int16_t)((raw[8] << 8) | raw[9]);
-  out.gy = (int16_t)((raw[10] << 8) | raw[11]);
-  out.gz = (int16_t)((raw[12] << 8) | raw[13]);
+
+  out.ax = ax;
+  out.ay = ay;
+  out.az = az;
+  out.gx = gx;
+  out.gy = gy;
+  out.gz = gz;
   return true;
 }
 
@@ -449,9 +480,27 @@ void loop() {
     checkMpuWatchdog();
   }
 
-  ImuSampleRaw sample;
-  if (!mpuReadRaw(sample)) {
+  ImuSampleRaw rawSample;
+  if (!mpuReadRaw(rawSample)) {
     return;
+  }
+
+  // On-MCU 3-tap causal median filter eliminates single-sample I2C DuPont wire bit-flip spikes
+  ImuSampleRaw sample;
+  if (gHasMedHistory) {
+    sample.ax = median3Int16(gMedPrev2.ax, gMedPrev1.ax, rawSample.ax);
+    sample.ay = median3Int16(gMedPrev2.ay, gMedPrev1.ay, rawSample.ay);
+    sample.az = median3Int16(gMedPrev2.az, gMedPrev1.az, rawSample.az);
+    sample.gx = median3Int16(gMedPrev2.gx, gMedPrev1.gx, rawSample.gx);
+    sample.gy = median3Int16(gMedPrev2.gy, gMedPrev1.gy, rawSample.gy);
+    sample.gz = median3Int16(gMedPrev2.gz, gMedPrev1.gz, rawSample.gz);
+    gMedPrev2 = gMedPrev1;
+    gMedPrev1 = rawSample;
+  } else {
+    sample = rawSample;
+    gMedPrev2 = rawSample;
+    gMedPrev1 = rawSample;
+    gHasMedHistory = true;
   }
 
   if (gRawScaleShift > 0) {

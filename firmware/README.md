@@ -21,7 +21,7 @@
 | 若干 | 矽膠細線 / 杜邦線、熱縮套管、魔鬼氈 | 固定於鞋帶處，避免線材拉扯斷裂 |
 
 **充電與供電說明：**
-- **ESP32-C3 SuperMini（雙腳節點預設）**：大多**沒有**內建 LiPo 充電電路，請務必使用外部 TP4056（附保護板）充電模組，切勿直接將電池接上 5V 腳位；另已於 `board_config.h` 預設 `ESPNOW_TX_POWER = WIFI_POWER_8_5dBm` 並關閉 Wi-Fi 省電（`WiFi.setSleep(false)`），降低陶瓷天線於 1S 電池供電時的 RF 壓降斷線風險。
+- **ESP32-C3 SuperMini（雙腳節點預設）**：大多**沒有**內建 LiPo 充電電路，請務必使用外部 TP4056（附保護板）充電模組，切勿直接將電池接上 5V 腳位；另已於 `board_config.h` 預設 `ESPNOW_TX_POWER = WIFI_POWER_13dBm`、關閉 Wi-Fi 省電（`WiFi.setSleep(false)`），並內建 I²C 150µs 重試與 3 點中位數濾波，兼顧人體遮蔽穿透力與防 RF 壓降重置。
 - **ESP32-WROOM-32（USB 接收端預設）**：直接插電腦 USB 供電，**不需要接 MPU6050 或電池**；韌體已將 HardwareSerial TX 緩衝區從預設 `128 bytes` 擴充至 **`2048 bytes`**，避免 `B,...` 封包（約 220 bytes）遭 `availableForWrite()` 丟包。
 - **XIAO ESP32C3 / XIAO ESP32S3（選配）**：板載充電晶片，將 LiPo 電池接到背面 `BAT+` / `BAT-` 焊盤後插上 USB-C 即可直接充電。
 
@@ -30,7 +30,7 @@
 ## 2. 接線表（目前預設：2× ESP32-C3 SuperMini ＋ 1× ESP32-WROOM-32）
 
 已預設好兩個專案各自的 `board_config.h`，開檔即可直接燒錄：
-- `foot_node/board_config.h` → **`BOARD_ESP32C3_SUPERMINI`**（含 `WIFI_POWER_8_5dBm` 防斷線）
+- `foot_node/board_config.h` → **`BOARD_ESP32C3_SUPERMINI`**（含 `WIFI_POWER_13dBm`、I²C 重試與 MCU 中位數除突波）
 - `usb_receiver/board_config.h` → **`BOARD_ESP32_WROOM32`**（含 `2048B` UART TX 緩衝）
 
 ### A. `BOARD_ESP32C3_SUPERMINI`（雙腳節點預設，LED_PIN = `8` 低電位點亮）

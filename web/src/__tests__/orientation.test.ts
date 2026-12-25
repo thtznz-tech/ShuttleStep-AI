@@ -6,7 +6,11 @@ import {
   eulerToGravityBody,
   processFootSample,
 } from "@/lib/biomechanics/orientation";
-import type { ImuSample } from "@/types/badminton";
+import {
+  createTelemetryBuffer,
+  pushTelemetrySample,
+} from "@/lib/biomechanics/../../components/LiveWaveformCanvas";
+import { computeEffectiveInversionDeg, type ImuSample } from "@/types/badminton";
 
 describe("orientation & 2s instep tilt calibration", () => {
   it("zeros out a 32-degree shoe-lace mounting tilt within 1.5 degrees", () => {
@@ -85,5 +89,89 @@ describe("orientation & 2s instep tilt calibration", () => {
 
     expect(last.pitchDeg).toBeGreaterThan(14);
     expect(last.pitchDeg).toBeLessThan(22);
+  });
+
+  it("does not mistake flat-shoe high-G lateral braking acceleration (ayG) for ankle roll or trigger unloaded chair sprain alerts", () => {
+    const cal = createDefaultCalibration();
+    const filter = new MadgwickAHRS(0.12);
+
+    // 0.5s flat resting stance
+    for (let i = 0; i < 50; i++) {
+      processFootSample(
+        {
+          foot: "right",
+          tMs: i * 10,
+          seq: i,
+          axG: 0,
+          ayG: 0,
+          azG: 1,
+          gxDps: 0,
+          gyDps: 0,
+          gzDps: 0,
+        },
+        cal,
+        filter,
+        0.01
+      );
+    }
+
+    // Flat shoe (gxDps = 0) executing a sharp 2.8g horizontal lateral stop (ayG = -2.8g, azG = 1.6g)
+    // Raw atan2(-ayG, azG) would be +60.3 deg if raw accel leaked into rollDeg!
+    let maxRollDuringFlatBrake = 0;
+    const buf = createTelemetryBuffer(32);
+    for (let i = 50; i < 58; i++) {
+      const s = processFootSample(
+        {
+          foot: "right",
+          tMs: i * 10,
+          seq: i,
+          axG: 0.2,
+          ayG: -2.8,
+          azG: 1.6,
+          gxDps: 0,
+          gyDps: 0,
+          gzDps: 0,
+        },
+        cal,
+        filter,
+        0.01
+      );
+      pushTelemetrySample(buf, s);
+      if (Math.abs(s.rollDeg) > maxRollDuringFlatBrake) {
+        maxRollDuringFlatBrake = Math.abs(s.rollDeg);
+      }
+    }
+    expect(maxRollDuringFlatBrake).toBeLessThan(3.0);
+    expect(buf.rightOrientation.alert).toBe("none");
+
+    // Sitting in a chair tilting unloaded shoe to 32 deg lateral roll at 1.0g must NOT trigger sprain alert
+    const chairTilt = eulerToGravityBody(0, 32);
+    const chairFilter = new MadgwickAHRS(0.2);
+    for (let i = 0; i < 60; i++) {
+      const s = processFootSample(
+        {
+          foot: "right",
+          tMs: 1000 + i * 10,
+          seq: i,
+          axG: chairTilt.axG,
+          ayG: chairTilt.ayG,
+          azG: chairTilt.azG,
+          gxDps: 0,
+          gyDps: 0,
+          gzDps: 0,
+        },
+        cal,
+        chairFilter,
+        0.01
+      );
+      pushTelemetrySample(buf, s);
+    }
+    expect(buf.rightOrientation.alert).toBe("none");
+
+    // Medial trailing-foot lunge toe-drag (-28 deg on right foot) is discounted below warning threshold
+    expect(computeEffectiveInversionDeg("right", -28)).toBeLessThan(22);
+    // True lateral inversion (+28 deg on right foot, -28 deg on left foot) preserves full clinical angle
+    expect(computeEffectiveInversionDeg("right", 28)).toBe(28);
+    expect(computeEffectiveInversionDeg("left", -28)).toBe(28);
   });
 });

@@ -147,4 +147,60 @@ describe("stationary drift, ±2g (8.0g) scale reset, I2C spikes & single-foot be
     expect(events.length).toBe(1);
     expect(events[0].splitStepDeltaMs).toBe(0);
   });
+
+  it("suppresses 20Hz RF-rippled 8g streams, 4-sample I2C rail bursts, and vigorous 3.3g seated leg bouncing (抖腳) with 0 false steps", () => {
+    const conditioner = new FootSignalConditioner("left");
+    const ahrs = new MadgwickAHRS(0.12);
+    const cal = createDefaultCalibration();
+    const analyzer = new FootworkAnalyzer("right");
+
+    let falseSteps = 0;
+
+    // Part A: 5s of cold-start +/-2g (8.0g) with heavy 20Hz RF ripple + 4-sample I2C 0x7FFF rail bursts + 75 dps gyro bias
+    for (let i = 0; i < 500; i++) {
+      const rf = i % 5 === 0 ? 1.15 : -0.2;
+      const isBurst = (i >= 120 && i <= 123) || (i >= 310 && i <= 313);
+      const raw: ImuSample = {
+        foot: "left",
+        tMs: i * 10,
+        seq: Math.floor(i / 5),
+        axG: isBurst ? 15.99 : 2.4 + rf * 0.3,
+        ayG: isBurst ? -15.99 : -1.2 + rf * 0.2,
+        azG: isBurst ? 15.99 : 7.5 + rf,
+        gxDps: isBurst ? 1950 : 75 + rf * 30,
+        gyDps: isBurst ? -1950 : -62 + rf * 25,
+        gzDps: isBurst ? 1800 : 58 - rf * 20,
+      };
+      const clean = conditioner.process(raw);
+      const cs = processFootSample(clean, cal, ahrs, 0.01);
+      if (analyzer.pushSample(cs)) falseSteps++;
+    }
+
+    // Part B: 5s of vigorous 3.4Hz seated leg bouncing (抖腳) peaking at ~3.25g and ~125 dps harmonic turnaround
+    conditioner.reset();
+    ahrs.reset();
+    analyzer.reset();
+    const freq = 3.4;
+    for (let i = 0; i < 500; i++) {
+      const phase = 2 * Math.PI * freq * (i * 0.01);
+      const dynA = 2.25 * Math.max(-0.4, Math.sin(phase));
+      const pitchVel = 2 * Math.PI * freq * 5.8 * Math.cos(phase);
+      const raw: ImuSample = {
+        foot: "left",
+        tMs: i * 10,
+        seq: Math.floor(i / 5),
+        axG: 0,
+        ayG: 0,
+        azG: 1 + dynA,
+        gxDps: 0,
+        gyDps: pitchVel,
+        gzDps: 0,
+      };
+      const clean = conditioner.process(raw);
+      const cs = processFootSample(clean, cal, ahrs, 0.01);
+      if (analyzer.pushSample(cs)) falseSteps++;
+    }
+
+    expect(falseSteps).toBe(0);
+  });
 });

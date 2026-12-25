@@ -77,14 +77,14 @@ function buildScenarioSpecs(
   if (scenario === "lunge_ankle_risk") {
     return [
       { cls: "split_step", centerTMs: 1300, deltaTMs: 65, domPeakG: 3.4, nonDomPeakG: 2.3, domPitchMaxDeg: 4, ankleRollDeg: 9, airMs: 65, yawRateDps: 80 },
-      { cls: "lunge", centerTMs: 2150, deltaTMs: 160, domPeakG: 8.8, nonDomPeakG: 3.4, domPitchMaxDeg: 27, ankleRollDeg: 23.5, airMs: 40, yawRateDps: 140 },
+      { cls: "lunge", centerTMs: 2150, deltaTMs: 160, domPeakG: 8.8, nonDomPeakG: 3.4, domPitchMaxDeg: 27, ankleRollDeg: 26.5, airMs: 40, yawRateDps: 140 },
       { cls: "chasse", centerTMs: 3150, deltaTMs: 110, domPeakG: 3.8, nonDomPeakG: 3.1, domPitchMaxDeg: 6, ankleRollDeg: 11, airMs: 35, yawRateDps: 120 },
       { cls: "split_step", centerTMs: 4100, deltaTMs: 74, domPeakG: 3.6, nonDomPeakG: 2.2, domPitchMaxDeg: 5, ankleRollDeg: 10, airMs: 60, yawRateDps: 90 },
-      { cls: "lunge", centerTMs: 5000, deltaTMs: 155, domPeakG: 9.2, nonDomPeakG: 3.2, domPitchMaxDeg: 26, ankleRollDeg: 22.0, airMs: 35, yawRateDps: 160 },
-      { cls: "crossover", centerTMs: 6000, deltaTMs: 130, domPeakG: 4.5, nonDomPeakG: 3.8, domPitchMaxDeg: 8, ankleRollDeg: 18.2, airMs: 55, yawRateDps: 490 },
+      { cls: "lunge", centerTMs: 5000, deltaTMs: 155, domPeakG: 9.2, nonDomPeakG: 3.2, domPitchMaxDeg: 26, ankleRollDeg: 25.2, airMs: 35, yawRateDps: 160 },
+      { cls: "crossover", centerTMs: 6000, deltaTMs: 130, domPeakG: 4.5, nonDomPeakG: 3.8, domPitchMaxDeg: 8, ankleRollDeg: 23.4, airMs: 55, yawRateDps: 490 },
       { cls: "split_step", centerTMs: 7000, deltaTMs: 58, domPeakG: 3.3, nonDomPeakG: 2.5, domPitchMaxDeg: 4, ankleRollDeg: 8, airMs: 65, yawRateDps: 85 },
-      { cls: "lunge", centerTMs: 7900, deltaTMs: 165, domPeakG: 8.5, nonDomPeakG: 3.3, domPitchMaxDeg: 24, ankleRollDeg: 20.8, airMs: 40, yawRateDps: 150 },
-      { cls: "jump_scissor", centerTMs: 9000, deltaTMs: 95, domPeakG: 9.4, nonDomPeakG: 6.2, domPitchMaxDeg: -10, ankleRollDeg: 17.5, airMs: 195, yawRateDps: 520 },
+      { cls: "lunge", centerTMs: 7900, deltaTMs: 165, domPeakG: 8.5, nonDomPeakG: 3.3, domPitchMaxDeg: 24, ankleRollDeg: 24.2, airMs: 40, yawRateDps: 150 },
+      { cls: "jump_scissor", centerTMs: 9000, deltaTMs: 95, domPeakG: 9.4, nonDomPeakG: 6.2, domPitchMaxDeg: -10, ankleRollDeg: 22.8, airMs: 195, yawRateDps: 520 },
     ];
   }
 
@@ -97,11 +97,11 @@ function buildScenarioSpecs(
       { cls: "split_step", centerTMs: 3800, deltaTMs: 18, domPeakG: 3.3, nonDomPeakG: 3.0, domPitchMaxDeg: 4, ankleRollDeg: 7.2, airMs: 72, yawRateDps: 75 },
       { cls: "crossover", centerTMs: 4700, deltaTMs: 120, domPeakG: 4.3, nonDomPeakG: 3.6, domPitchMaxDeg: 7, ankleRollDeg: 9.0, airMs: 50, yawRateDps: 450 },
       // Second half: fatigued decay
-      { cls: "split_step", centerTMs: 5900, deltaTMs: 56, domPeakG: 3.9, nonDomPeakG: 2.5, domPitchMaxDeg: 6, ankleRollDeg: 13.5, airMs: 55, yawRateDps: 90 },
-      { cls: "lunge", centerTMs: 7050, deltaTMs: 170, domPeakG: 8.4, nonDomPeakG: 3.3, domPitchMaxDeg: 25, ankleRollDeg: 19.8, airMs: 35, yawRateDps: 160 },
-      { cls: "chasse", centerTMs: 8250, deltaTMs: 115, domPeakG: 4.1, nonDomPeakG: 3.0, domPitchMaxDeg: 7, ankleRollDeg: 14.5, airMs: 30, yawRateDps: 130 },
-      { cls: "split_step", centerTMs: 9500, deltaTMs: 68, domPeakG: 4.0, nonDomPeakG: 2.4, domPitchMaxDeg: 6, ankleRollDeg: 15.0, airMs: 50, yawRateDps: 95 },
-      { cls: "jump_scissor", centerTMs: 10850, deltaTMs: 105, domPeakG: 8.9, nonDomPeakG: 5.5, domPitchMaxDeg: -8, ankleRollDeg: 18.6, airMs: 180, yawRateDps: 470 },
+      { cls: "split_step", centerTMs: 5900, deltaTMs: 56, domPeakG: 3.9, nonDomPeakG: 2.5, domPitchMaxDeg: 6, ankleRollDeg: 14.5, airMs: 55, yawRateDps: 90 },
+      { cls: "lunge", centerTMs: 7050, deltaTMs: 170, domPeakG: 8.4, nonDomPeakG: 3.3, domPitchMaxDeg: 25, ankleRollDeg: 24.5, airMs: 35, yawRateDps: 160 },
+      { cls: "chasse", centerTMs: 8250, deltaTMs: 115, domPeakG: 4.1, nonDomPeakG: 3.0, domPitchMaxDeg: 7, ankleRollDeg: 15.5, airMs: 30, yawRateDps: 130 },
+      { cls: "split_step", centerTMs: 9500, deltaTMs: 68, domPeakG: 4.0, nonDomPeakG: 2.4, domPitchMaxDeg: 6, ankleRollDeg: 16.0, airMs: 50, yawRateDps: 95 },
+      { cls: "jump_scissor", centerTMs: 10850, deltaTMs: 105, domPeakG: 8.9, nonDomPeakG: 5.5, domPitchMaxDeg: -8, ankleRollDeg: 23.2, airMs: 180, yawRateDps: 470 },
     ];
   }
 
@@ -237,13 +237,15 @@ export function generateScenarioRawSamples(
         const gEnv = gaussian(tMs, footPeakT, 28);
         if (gEnv > 0.02 && !inFlight) {
           extraMagG = Math.max(extraMagG, (peakG - 1.0) * gEnv);
-          extraPitchDeg += (isDom ? spec.domPitchMaxDeg : spec.domPitchMaxDeg * 0.45) * gEnv;
-          extraRollDeg +=
-            (foot === "right" ? 1 : -1) *
-            (isDom ? spec.ankleRollDeg : spec.ankleRollDeg * 0.6) *
-            gEnv;
-          gyroX += (foot === "right" ? 1 : -1) * spec.ankleRollDeg * 10 * gEnv;
-          gyroY += Math.max(95, Math.abs(spec.domPitchMaxDeg) * 11) * gEnv;
+          const footRollTarget = isDom ? spec.ankleRollDeg : spec.ankleRollDeg * 0.6;
+          const footPitchTarget = isDom ? spec.domPitchMaxDeg : spec.domPitchMaxDeg * 0.45;
+          extraPitchDeg += footPitchTarget * gEnv;
+          extraRollDeg += (foot === "right" ? 1 : -1) * footRollTarget * gEnv;
+          // Note: in Madgwick body frame, +rollDeg (right side down) corresponds to -gxDps,
+          // and +pitchDeg (toe up) corresponds to -gyDps; integral of gEnv (sigma=28ms) is 0.0702s (1 / 0.0702 = 14.25).
+          gyroX += (foot === "right" ? -1 : 1) * footRollTarget * 14.4 * gEnv;
+          const pitchSwingMag = Math.max(95, Math.abs(footPitchTarget) * 14.4);
+          gyroY += (footPitchTarget >= 0 ? -1 : 1) * pitchSwingMag * gEnv;
           gyroZ += (isDom ? 1 : -1) * spec.yawRateDps * gEnv;
         }
       }

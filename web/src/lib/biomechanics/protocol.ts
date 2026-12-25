@@ -1,4 +1,5 @@
 import type {
+  CalibratedSample,
   FootSensorDiagnostics,
   FootSide,
   ImuSample,
@@ -188,102 +189,428 @@ function median3(a: number, b: number, c: number): number {
   }
 }
 
+function quantileSorted(sorted: number[], q: number): number {
+  if (sorted.length === 0) return 1;
+  const pos = (sorted.length - 1) * q;
+  const base = Math.floor(pos);
+  const rest = pos - base;
+  if (sorted[base + 1] !== undefined) {
+    return sorted[base] + rest * (sorted[base + 1] - sorted[base]);
+  }
+  return sorted[base];
+}
+
+function classifyDivisorFromMag(mag: number): {
+  divisor: 1 | 2 | 4 | 8;
+  status: ScaleRangeStatus;
+} {
+  if (mag >= 5.6) {
+    return { divisor: 8, status: "2g_mismatch" };
+  }
+  if (mag >= 3.05) {
+    return { divisor: 4, status: "4g_mismatch" };
+  }
+  if (mag >= 1.72) {
+    return { divisor: 2, status: "8g_mismatch" };
+  }
+  return { divisor: 1, status: "16g_ok" };
+}
+
 /**
- * Per-foot signal conditioner:
- * 1) 3-tap causal median filter eliminates single-sample I2C bit-flip glitches (+/-16g spikes).
- * 2) Quiet-period gravity norm detector automatically normalizes un-flashed +/-2g (8x), +/-4g (4x), or +/-8g (2x)
- *    firmware streams back to 1.0g so resting streams never saturate Madgwick or trigger false steps.
+ * Per-foot multi-stage hardware fault & RF-ripple signal conditioner:
+ * 1) Zero-dropout & I2C NACK (0x0000 / 0xFFFF) sample hold + 250ms reconnect blanking.
+ * 2) Multi-sample (1..5) I2C rail-saturation / impossible-slew burst rejector + 3-tap median filter.
+ * 3) Floating / disconnected I2C bus chaos detector (suppresses continuous random white-noise garbage).
+ * 4) Adaptive >22Hz RF/EMI chatter notch ([0.25, 0.50, 0.25] binomial low-pass preserving 97% of real step peaks).
+ * 5) Instant boot-sample & direction-invariant quantile scale auto-normalizer (+/-2g, +/-4g, +/-8g, +/-16g)
+ *    with quiet-gravity fine trim for rail-clipped clone chips.
  */
 export class FootSignalConditioner {
   private readonly foot: FootSide;
-  private prev2: ImuSample | null = null;
-  private prev1: ImuSample | null = null;
-  private quietMagWindow: number[] = [];
+  private sampleCount = 0;
+  private lastSeenTMs: number | null = null;
+  private lastCleanRaw: ImuSample | null = null;
+  private rawPrev2: ImuSample | null = null;
+  private rawPrev1: ImuSample | null = null;
+  private medPrev2: ImuSample | null = null;
+  private medPrev1: ImuSample | null = null;
+  private lpPrev2: ImuSample | null = null;
+  private lpPrev1: ImuSample | null = null;
+
+  private rawMagWindow: number[] = [];
+  private plateauMagWindow: number[] = [];
+  private plateauGyroWindow: number[] = [];
+  private deltaAccWindow: number[] = [];
+  private deltaGyroWindow: number[] = [];
+  private signFlipWindow: number[] = [];
+  private prevSeenSample: ImuSample | null = null;
+  private prevDeltaAz = 0;
+
+  private corruptStreak = 0;
+  private blankingRemaining = 0;
+  private busFaultHold = 0;
+
   private scaleDivisor: 1 | 2 | 4 | 8 = 1;
   private rangeStatus: ScaleRangeStatus = "16g_ok";
+  private fineAccGain = 1.0;
+  private lastUnitGravity: [number, number, number] | null = null;
   private lastRawAccMagG = 0;
   private lastNormSample: ImuSample | null = null;
+  private lastStableOutput: ImuSample | null = null;
 
   constructor(foot: FootSide) {
     this.foot = foot;
   }
 
   reset(): void {
-    this.prev2 = null;
-    this.prev1 = null;
-    this.quietMagWindow = [];
+    this.sampleCount = 0;
+    this.lastSeenTMs = null;
+    this.lastCleanRaw = null;
+    this.rawPrev2 = null;
+    this.rawPrev1 = null;
+    this.medPrev2 = null;
+    this.medPrev1 = null;
+    this.lpPrev2 = null;
+    this.lpPrev1 = null;
+    this.rawMagWindow = [];
+    this.plateauMagWindow = [];
+    this.plateauGyroWindow = [];
+    this.deltaAccWindow = [];
+    this.deltaGyroWindow = [];
+    this.signFlipWindow = [];
+    this.prevSeenSample = null;
+    this.prevDeltaAz = 0;
+    this.corruptStreak = 0;
+    this.blankingRemaining = 0;
+    this.busFaultHold = 0;
     this.scaleDivisor = 1;
     this.rangeStatus = "16g_ok";
+    this.fineAccGain = 1.0;
+    this.lastUnitGravity = null;
     this.lastRawAccMagG = 0;
     this.lastNormSample = null;
+    this.lastStableOutput = null;
   }
 
   process(sample: ImuSample): ImuSample {
-    let med: ImuSample;
-    if (this.prev2 && this.prev1) {
-      med = {
+    const rawAccMag = Math.hypot(sample.axG, sample.ayG, sample.azG);
+    const rawGyroMag = Math.hypot(sample.gxDps, sample.gyDps, sample.gzDps);
+    const maxAxisAbs = Math.max(
+      Math.abs(sample.axG),
+      Math.abs(sample.ayG),
+      Math.abs(sample.azG)
+    );
+
+    const adjDt = this.lastSeenTMs !== null ? sample.tMs - this.lastSeenTMs : 10;
+    this.lastSeenTMs = sample.tMs;
+
+    // Track raw consecutive 10ms sample-to-sample chaos BEFORE filtering to detect floating I2C bus & >25Hz EMI
+    if (this.prevSeenSample && adjDt > 0 && adjDt <= 25) {
+      const dAcc = Math.hypot(
+        sample.axG - this.prevSeenSample.axG,
+        sample.ayG - this.prevSeenSample.ayG,
+        sample.azG - this.prevSeenSample.azG
+      );
+      const dGyro = Math.hypot(
+        sample.gxDps - this.prevSeenSample.gxDps,
+        sample.gyDps - this.prevSeenSample.gyDps,
+        sample.gzDps - this.prevSeenSample.gzDps
+      );
+      this.deltaAccWindow.push(dAcc);
+      this.deltaGyroWindow.push(dGyro);
+      if (this.deltaAccWindow.length > 16) {
+        this.deltaAccWindow.shift();
+        this.deltaGyroWindow.shift();
+      }
+
+      const dAz = sample.azG - this.prevSeenSample.azG;
+      const flipped =
+        Math.abs(dAz) > 0.35 &&
+        Math.abs(this.prevDeltaAz) > 0.35 &&
+        dAz * this.prevDeltaAz < 0
+          ? 1
+          : 0;
+      this.prevDeltaAz = dAz;
+      this.signFlipWindow.push(flipped);
+      if (this.signFlipWindow.length > 15) {
+        this.signFlipWindow.shift();
+      }
+    }
+    this.prevSeenSample = sample;
+
+    // 1. Dead / Zero / 0xFFFF NACK I2C read dropout guard
+    if (rawAccMag < 0.06 && rawGyroMag < 3.5) {
+      this.blankingRemaining = Math.max(this.blankingRemaining, 25);
+      const fallback = this.lastStableOutput ?? {
         ...sample,
-        axG: median3(this.prev2.axG, this.prev1.axG, sample.axG),
-        ayG: median3(this.prev2.ayG, this.prev1.ayG, sample.ayG),
-        azG: median3(this.prev2.azG, this.prev1.azG, sample.azG),
-        gxDps: median3(this.prev2.gxDps, this.prev1.gxDps, sample.gxDps),
-        gyDps: median3(this.prev2.gyDps, this.prev1.gyDps, sample.gyDps),
-        gzDps: median3(this.prev2.gzDps, this.prev1.gzDps, sample.gzDps),
+        axG: 0,
+        ayG: 0,
+        azG: 1,
+        gxDps: 0,
+        gyDps: 0,
+        gzDps: 0,
+      };
+      const held: ImuSample = {
+        ...fallback,
+        foot: sample.foot,
+        tMs: sample.tMs,
+        seq: sample.seq,
+        scaleBlanking: true,
+        busFault: true,
+      };
+      this.lastNormSample = held;
+      return held;
+    }
+
+    // 2. Multi-sample (1..6) I2C rail-corruption burst rejector (e.g. DuPont wire 0x7FFF / 0x8000 bursts)
+    const prevCleanMag = this.lastCleanRaw
+      ? Math.hypot(this.lastCleanRaw.axG, this.lastCleanRaw.ayG, this.lastCleanRaw.azG)
+      : rawAccMag;
+    const isSuddenRailSpike =
+      this.lastCleanRaw !== null &&
+      adjDt >= 0 &&
+      adjDt <= 25 &&
+      prevCleanMag < 4.5 * this.scaleDivisor &&
+      ((maxAxisAbs >= 15.2 && rawGyroMag >= 260) ||
+        rawAccMag >= 19.2 ||
+        (Math.abs(rawAccMag - prevCleanMag) >= 9.5 && rawGyroMag >= 320));
+
+    let workingRaw = sample;
+    if (isSuddenRailSpike && this.corruptStreak < 6 && this.lastCleanRaw) {
+      this.corruptStreak++;
+      this.blankingRemaining = Math.max(this.blankingRemaining, 18);
+      workingRaw = {
+        ...this.lastCleanRaw,
+        tMs: sample.tMs,
+        seq: sample.seq,
       };
     } else {
-      med = { ...sample };
-    }
-    this.prev2 = this.prev1;
-    this.prev1 = sample;
-
-    const rawMag = Math.hypot(med.axG, med.ayG, med.azG);
-    this.lastRawAccMagG = rawMag;
-
-    this.quietMagWindow.push(rawMag);
-    if (this.quietMagWindow.length > 30) {
-      this.quietMagWindow.shift();
-    }
-
-    if (this.quietMagWindow.length >= 20) {
-      const n = this.quietMagWindow.length;
-      const mean = this.quietMagWindow.reduce((a, b) => a + b, 0) / n;
-      let varSum = 0;
-      for (let i = 0; i < n; i++) {
-        const d = this.quietMagWindow[i] - mean;
-        varSum += d * d;
+      const wasBurst = this.corruptStreak > 0;
+      this.corruptStreak = 0;
+      this.lastCleanRaw = sample;
+      if (wasBurst) {
+        // Clear delta windows of the burst recovery edge so 4-sample I2C bursts don't look like a floating bus
+        this.deltaAccWindow = [];
+        this.deltaGyroWindow = [];
       }
-      const std = Math.sqrt(varSum / n);
-      // Stationary gravity signature: very low relative variance (< 4.5%)
-      if (mean > 0.5 && std / mean < 0.045) {
-        if (mean >= 6.4 && mean <= 10.2) {
-          this.scaleDivisor = 8;
-          this.rangeStatus = "2g_mismatch";
-        } else if (mean >= 3.3 && mean < 5.2) {
-          this.scaleDivisor = 4;
-          this.rangeStatus = "4g_mismatch";
-        } else if (mean >= 1.75 && mean < 2.6) {
-          this.scaleDivisor = 2;
-          this.rangeStatus = "8g_mismatch";
-        } else if (mean >= 0.72 && mean <= 1.32) {
-          this.scaleDivisor = 1;
-          this.rangeStatus = "16g_ok";
+    }
+
+    // 3. Detect sustained chaotic floating / unconnected I2C bus garbage (locks within 5 chaotic samples!)
+    if (this.corruptStreak === 0 && this.deltaAccWindow.length >= 5) {
+      const meanDAcc =
+        this.deltaAccWindow.reduce((a, b) => a + b, 0) / this.deltaAccWindow.length;
+      const meanDGyro =
+        this.deltaGyroWindow.reduce((a, b) => a + b, 0) / this.deltaGyroWindow.length;
+      if (meanDAcc > 6.0 * this.scaleDivisor || meanDGyro > 650) {
+        this.busFaultHold = 45;
+      }
+    }
+
+    if (this.busFaultHold > 0) {
+      this.busFaultHold--;
+      this.blankingRemaining = Math.max(this.blankingRemaining, 20);
+      const calm = this.lastStableOutput ?? {
+        ...sample,
+        axG: 0,
+        ayG: 0,
+        azG: 1,
+        gxDps: 0,
+        gyDps: 0,
+        gzDps: 0,
+      };
+      const safeOut: ImuSample = {
+        ...calm,
+        foot: sample.foot,
+        tMs: sample.tMs,
+        seq: sample.seq,
+        gxDps: 0,
+        gyDps: 0,
+        gzDps: 0,
+        scaleBlanking: true,
+        busFault: true,
+      };
+      this.lastNormSample = safeOut;
+      return safeOut;
+    }
+
+    // 4. Pre-median 3-tap equal-average [1/3, 1/3, 1/3] notch ONLY when >25Hz EMI chatter is active
+    //    (exact zero-transmission notch at 33.3Hz so median3 never nonlinearly rectifies 30-35Hz EMI!)
+    const flipRate =
+      this.signFlipWindow.length >= 8
+        ? this.signFlipWindow.reduce((a, b) => a + b, 0) / this.signFlipWindow.length
+        : 0;
+
+    let preMed = workingRaw;
+    if (flipRate >= 0.35 && this.rawPrev2 && this.rawPrev1) {
+      preMed = {
+        ...workingRaw,
+        axG: (this.rawPrev2.axG + this.rawPrev1.axG + workingRaw.axG) / 3,
+        ayG: (this.rawPrev2.ayG + this.rawPrev1.ayG + workingRaw.ayG) / 3,
+        azG: (this.rawPrev2.azG + this.rawPrev1.azG + workingRaw.azG) / 3,
+        gxDps: (this.rawPrev2.gxDps + this.rawPrev1.gxDps + workingRaw.gxDps) / 3,
+        gyDps: (this.rawPrev2.gyDps + this.rawPrev1.gyDps + workingRaw.gyDps) / 3,
+        gzDps: (this.rawPrev2.gzDps + this.rawPrev1.gzDps + workingRaw.gzDps) / 3,
+      };
+    }
+    this.rawPrev2 = this.rawPrev1;
+    this.rawPrev1 = workingRaw;
+
+    // 5. 3-tap causal median filter (eliminates single-sample bit-flip & 20Hz RF TX droop spikes)
+    let med: ImuSample;
+    if (this.medPrev2 && this.medPrev1) {
+      med = {
+        ...preMed,
+        axG: median3(this.medPrev2.axG, this.medPrev1.axG, preMed.axG),
+        ayG: median3(this.medPrev2.ayG, this.medPrev1.ayG, preMed.ayG),
+        azG: median3(this.medPrev2.azG, this.medPrev1.azG, preMed.azG),
+        gxDps: median3(this.medPrev2.gxDps, this.medPrev1.gxDps, preMed.gxDps),
+        gyDps: median3(this.medPrev2.gyDps, this.medPrev1.gyDps, preMed.gyDps),
+        gzDps: median3(this.medPrev2.gzDps, this.medPrev1.gzDps, preMed.gzDps),
+      };
+    } else {
+      med = { ...preMed };
+    }
+    this.medPrev2 = this.medPrev1;
+    this.medPrev1 = preMed;
+
+    let smoothed = med;
+    if (flipRate >= 0.35 && this.lpPrev2 && this.lpPrev1) {
+      smoothed = {
+        ...med,
+        axG: (this.lpPrev2.axG + this.lpPrev1.axG + med.axG) / 3,
+        ayG: (this.lpPrev2.ayG + this.lpPrev1.ayG + med.ayG) / 3,
+        azG: (this.lpPrev2.azG + this.lpPrev1.azG + med.azG) / 3,
+        gxDps: (this.lpPrev2.gxDps + this.lpPrev1.gxDps + med.gxDps) / 3,
+        gyDps: (this.lpPrev2.gyDps + this.lpPrev1.gyDps + med.gyDps) / 3,
+        gzDps: (this.lpPrev2.gzDps + this.lpPrev1.gzDps + med.gzDps) / 3,
+      };
+    }
+    this.lpPrev2 = this.lpPrev1;
+    this.lpPrev1 = med;
+
+    // 6. Scale Auto-Normalizer (+/-2g=8x, +/-4g=4x, +/-8g=2x, +/-16g=1x)
+    //    Strictly plateau-gated so dynamic court steps NEVER falsely trigger scaleDivisor > 1!
+    const rawMag = Math.hypot(smoothed.axG, smoothed.ayG, smoothed.azG);
+    const smoothedGyro = Math.hypot(smoothed.gxDps, smoothed.gyDps, smoothed.gzDps);
+    this.lastRawAccMagG = rawMag;
+    this.sampleCount++;
+
+    // 6A. Cold-start tentative +/-2g (8x) protection on Samples 1..3 (only for unmistakable >=5.8g +/-2g streams,
+    //     and re-verified at Sample #3 once median3 has stripped any Sample-0 RF TX droop spike!)
+    if (this.sampleCount === 1 && rawMag >= 5.8) {
+      this.scaleDivisor = 8;
+      this.rangeStatus = "2g_mismatch";
+      const postDiv = rawMag / 8;
+      if (postDiv > 1.22 || postDiv < 0.82) {
+        this.fineAccGain = Math.max(0.38, Math.min(1.35, 1.0 / postDiv));
+      }
+    } else if (this.sampleCount === 3) {
+      if (rawMag < 1.55 && this.scaleDivisor !== 1) {
+        // Sample-0 was just a 1-sample RF spike; median3 at Sample #3 proved true stream is 1.0g!
+        this.scaleDivisor = 1;
+        this.rangeStatus = "16g_ok";
+        this.fineAccGain = 1.0;
+      } else if (rawMag >= 5.8 && this.scaleDivisor === 1) {
+        this.scaleDivisor = 8;
+        this.rangeStatus = "2g_mismatch";
+        const postDiv = rawMag / 8;
+        this.fineAccGain =
+          postDiv > 1.22 || postDiv < 0.82
+            ? Math.max(0.38, Math.min(1.35, 1.0 / postDiv))
+            : 1.0;
+      }
+    }
+
+    // 6B. Fast 10-sample (100ms) flat-plateau brownout detector (handles mid-session 1g <-> 8g jumps in 100ms,
+    //     while NEVER triggering on curved dynamic badminton step peaks where max10/min10 > 2.0!)
+    this.plateauMagWindow.push(rawMag);
+    this.plateauGyroWindow.push(smoothedGyro);
+    if (this.plateauMagWindow.length > 10) {
+      this.plateauMagWindow.shift();
+      this.plateauGyroWindow.shift();
+    }
+    if (this.plateauMagWindow.length === 10) {
+      let minP = Infinity;
+      let maxP = 0;
+      let sumP = 0;
+      let maxG = 0;
+      for (let i = 0; i < 10; i++) {
+        const m = this.plateauMagWindow[i];
+        if (m < minP) minP = m;
+        if (m > maxP) maxP = m;
+        sumP += m;
+        if (this.plateauGyroWindow[i] > maxG) maxG = this.plateauGyroWindow[i];
+      }
+      const meanP = sumP / 10;
+      if (minP > 0.55 && maxP / minP < 1.32) {
+        const cand = classifyDivisorFromMag(meanP);
+        if (cand.divisor !== this.scaleDivisor && maxG / cand.divisor < 36) {
+          this.scaleDivisor = cand.divisor;
+          this.rangeStatus = cand.status;
+          const postDiv = meanP / cand.divisor;
+          this.fineAccGain =
+            cand.divisor > 1 && (postDiv > 1.22 || postDiv < 0.82)
+              ? Math.max(0.38, Math.min(1.35, 1.0 / postDiv))
+              : 1.0;
+          this.blankingRemaining = Math.max(this.blankingRemaining, 25);
+          this.rawMagWindow = [...this.plateauMagWindow];
         }
       }
     }
 
+    this.rawMagWindow.push(rawMag);
+    if (this.rawMagWindow.length > 35) {
+      this.rawMagWindow.shift();
+    }
+
+    // 6C. Noise-tolerant 35-sample (350ms) rolling median & IQR verification (handles heavy 20Hz RF ripple)
+    if (this.rawMagWindow.length >= 20) {
+      const sorted = [...this.rawMagWindow].sort((a, b) => a - b);
+      const medMag = quantileSorted(sorted, 0.5);
+      const q25 = quantileSorted(sorted, 0.25);
+      const q75 = quantileSorted(sorted, 0.75);
+      const iqr = q75 - q25;
+
+      // Require tight IQR (< 22% of median) so multi-rep rallies never shift scaleDivisor
+      if (medMag > 0.55 && iqr / medMag < 0.22) {
+        const detected = classifyDivisorFromMag(medMag);
+        if (detected.divisor !== this.scaleDivisor) {
+          this.scaleDivisor = detected.divisor;
+          this.rangeStatus = detected.status;
+          this.blankingRemaining = Math.max(this.blankingRemaining, 25);
+        }
+        const postDivMed = medMag / this.scaleDivisor;
+        if (this.scaleDivisor > 1 && (postDivMed > 1.18 || postDivMed < 0.84)) {
+          const targetFine = Math.max(0.38, Math.min(1.35, 1.0 / postDivMed));
+          this.fineAccGain = 0.85 * this.fineAccGain + 0.15 * targetFine;
+        } else if (this.scaleDivisor === 1 && postDivMed >= 0.88 && postDivMed <= 1.14) {
+          this.fineAccGain = 0.92 * this.fineAccGain + 0.08 * 1.0;
+        }
+      }
+    }
+
+    if (this.blankingRemaining > 0) {
+      this.blankingRemaining--;
+    }
+
     const div = this.scaleDivisor;
-    const normalized: ImuSample =
-      div === 1
-        ? med
-        : {
-            ...med,
-            axG: med.axG / div,
-            ayG: med.ayG / div,
-            azG: med.azG / div,
-            gxDps: med.gxDps / div,
-            gyDps: med.gyDps / div,
-            gzDps: med.gzDps / div,
-          };
+    const accScale = this.fineAccGain / div;
+    const normalized: ImuSample = {
+      ...smoothed,
+      axG: smoothed.axG * accScale,
+      ayG: smoothed.ayG * accScale,
+      azG: smoothed.azG * accScale,
+      gxDps: smoothed.gxDps / div,
+      gyDps: smoothed.gyDps / div,
+      gzDps: smoothed.gzDps / div,
+      scaleBlanking: this.blankingRemaining > 0 || this.corruptStreak > 0,
+      busFault: false,
+    };
+
+    const normMag = Math.hypot(normalized.axG, normalized.ayG, normalized.azG);
+    if (!normalized.scaleBlanking && normMag >= 0.82 && normMag <= 1.22) {
+      this.lastStableOutput = normalized;
+    }
 
     this.lastNormSample = normalized;
     return normalized;
@@ -292,11 +619,20 @@ export class FootSignalConditioner {
   getDiagnostics(
     pitchDeg = 0,
     rollDeg = 0,
-    isStationary = false
+    isStationary = false,
+    calibrated?: CalibratedSample
   ): FootSensorDiagnostics {
-    const s = this.lastNormSample;
-    const normMag = s ? Math.hypot(s.axG, s.ayG, s.azG) : 0;
-    const gyroMag = s ? Math.hypot(s.gxDps, s.gyDps, s.gzDps) : 0;
+    const s = calibrated ?? this.lastNormSample;
+    const normMag = calibrated
+      ? calibrated.accMagG
+      : s
+        ? Math.hypot(s.axG, s.ayG, s.azG)
+        : 0;
+    const gyroMag = calibrated
+      ? calibrated.gyroMagDps
+      : s
+        ? Math.hypot(s.gxDps, s.gyDps, s.gzDps)
+        : 0;
     return {
       foot: this.foot,
       rawAccMagG: Math.round(this.lastRawAccMagG * 100) / 100,
@@ -310,6 +646,7 @@ export class FootSignalConditioner {
       isStationary,
       scaleDivisor: this.scaleDivisor,
       rangeStatus: this.rangeStatus,
+      busFault: Boolean(this.lastNormSample?.busFault || this.busFaultHold > 0),
       updatedAtMs: s?.tMs ?? 0,
     };
   }

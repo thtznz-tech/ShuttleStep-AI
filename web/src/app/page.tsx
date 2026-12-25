@@ -129,6 +129,11 @@ export default function HomePage() {
   }>({ left: null, right: null });
 
   const isCalibratingRef = useRef(false);
+  const hasManualCalRef = useRef(false);
+  const autoTaredLeftRef = useRef(false);
+  const autoTaredRightRef = useRef(false);
+  const autoTareLeftBufRef = useRef<ImuSample[]>([]);
+  const autoTareRightBufRef = useRef<ImuSample[]>([]);
   const calLeftBufRef = useRef<ImuSample[]>([]);
   const calRightBufRef = useRef<ImuSample[]>([]);
   const isRecordingRef = useRef(false);
@@ -202,14 +207,56 @@ export default function HomePage() {
     }
 
     const ahrs = raw.foot === "left" ? leftAhrsRef.current : rightAhrsRef.current;
-    const calSample = processFootSample(raw, calibrationRef.current, ahrs, 0.01);
+    let calSample = processFootSample(raw, calibrationRef.current, ahrs, 0.01);
+
+    // Automatic initial quiet-stance tare: once a newly connected USB shoe sits still for 0.45s (45 stationary samples),
+    // automatically zero out its natural shoe-lace slope & lateral camber so 3D shoes start level without false tilt!
+    if (
+      !hasManualCalRef.current &&
+      !isCalibratingRef.current &&
+      calSample.isStationary &&
+      !raw.busFault &&
+      !raw.scaleBlanking
+    ) {
+      if (raw.foot === "left" && !autoTaredLeftRef.current) {
+        autoTareLeftBufRef.current.push(raw);
+        if (autoTareLeftBufRef.current.length >= 45) {
+          autoTaredLeftRef.current = true;
+          const nextCal = calibrateNeutralStance(
+            autoTareLeftBufRef.current,
+            [],
+            calibrationRef.current
+          );
+          calibrationRef.current = nextCal;
+          setCalibration(nextCal);
+          leftAhrsRef.current.zeroYawReference();
+          calSample = processFootSample(raw, nextCal, ahrs, 0.01);
+        }
+      } else if (raw.foot === "right" && !autoTaredRightRef.current) {
+        autoTareRightBufRef.current.push(raw);
+        if (autoTareRightBufRef.current.length >= 45) {
+          autoTaredRightRef.current = true;
+          const nextCal = calibrateNeutralStance(
+            [],
+            autoTareRightBufRef.current,
+            calibrationRef.current
+          );
+          calibrationRef.current = nextCal;
+          setCalibration(nextCal);
+          rightAhrsRef.current.zeroYawReference();
+          calSample = processFootSample(raw, nextCal, ahrs, 0.01);
+        }
+      }
+    }
+
     pushTelemetrySample(bufferRef.current, calSample);
 
     const cond = alignerRef.current.getConditioner(raw.foot);
     const condDiag = cond.getDiagnostics(
       calSample.pitchDeg,
       calSample.rollDeg,
-      Boolean(calSample.isStationary)
+      Boolean(calSample.isStationary),
+      calSample
     );
     // In simulator mode (where pushBatch is bypassed), populate from calSample directly
     const diag: FootSensorDiagnostics =
@@ -282,6 +329,11 @@ export default function HomePage() {
     leftAhrsRef.current.reset();
     rightAhrsRef.current.reset();
     analyzerRef.current.reset();
+    hasManualCalRef.current = false;
+    autoTaredLeftRef.current = false;
+    autoTaredRightRef.current = false;
+    autoTareLeftBufRef.current = [];
+    autoTareRightBufRef.current = [];
     latestDiagRef.current = { left: null, right: null };
     setLiveEvents([]);
     setLiveKpis({ steps: 0, lastDeltaTMs: 0, maxPeakG: 0, maxRollDeg: 0 });
@@ -336,6 +388,7 @@ export default function HomePage() {
     );
     calibrationRef.current = cal;
     setCalibration(cal);
+    hasManualCalRef.current = true;
     alignerRef.current.reset();
     leftAhrsRef.current.reset();
     rightAhrsRef.current.reset();
@@ -391,6 +444,7 @@ export default function HomePage() {
         );
         calibrationRef.current = nextCal;
         setCalibration(nextCal);
+        hasManualCalRef.current = true;
         // Reset Yaw reference ("固定姿勢重置 Reset Reference") and clear stale pre-calibration peak noise
         leftAhrsRef.current.zeroYawReference();
         rightAhrsRef.current.zeroYawReference();

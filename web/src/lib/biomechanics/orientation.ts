@@ -75,7 +75,8 @@ export function quatToEulerDeg(q: Quaternion): FootOrientation {
 
 /**
  * Generates body-frame gravity vector (g) for a shoe tilted by pitchDeg (+ = toe up)
- * and rollDeg (+ = right side tilted down / eversion).
+ * and rollDeg (+ = right edge tilted down / lateral inversion on right foot).
+ * Right-handed MPU6050 frame: +X toe, +Y left, +Z up (az = +1g flat).
  */
 export function eulerToGravityBody(
   pitchDeg: number,
@@ -83,9 +84,9 @@ export function eulerToGravityBody(
 ): { axG: number; ayG: number; azG: number } {
   const p = pitchDeg * DEG2RAD;
   const r = rollDeg * DEG2RAD;
-  // +pitch (toe up) projects +g onto +X (forward pointing uphill)
+  // +pitch (toe up) lifts +X uphill -> +axG; +roll (right edge down) lifts +Y (left edge) uphill -> +ayG
   const axG = Math.sin(p);
-  const ayG = -Math.sin(r) * Math.cos(p);
+  const ayG = Math.sin(r) * Math.cos(p);
   const azG = Math.cos(r) * Math.cos(p);
   return { axG, ayG, azG };
 }
@@ -99,12 +100,13 @@ function gravityToOffsetEuler(axG: number, ayG: number, azG: number): {
   const ny = ayG / norm;
   const nz = azG / norm;
   const pitchDeg = Math.asin(Math.max(-1, Math.min(1, nx))) * RAD2DEG;
-  const rollDeg = Math.atan2(-ny, nz) * RAD2DEG;
+  const rollDeg = Math.atan2(ny, nz) * RAD2DEG;
   return { pitchDeg, rollDeg };
 }
 
 /**
- * Exact zero-yaw quaternion whose body-frame gravity vector equals (axG, ayG, azG) / norm.
+ * Exact zero-yaw quaternion q = q_y(-pitch) * q_x(+roll) whose body-frame gravity
+ * vector q* * [0, 0, 1] * q equals (axG, ayG, azG) / norm.
  */
 function gravityToZeroYawQuat(axG: number, ayG: number, azG: number): Quaternion {
   const { pitchDeg, rollDeg } = gravityToOffsetEuler(axG, ayG, azG);
@@ -114,7 +116,7 @@ function gravityToZeroYawQuat(axG: number, ayG: number, azG: number): Quaternion
   const sp = Math.sin(hp);
   const cr = Math.cos(hr);
   const sr = Math.sin(hr);
-  return quatNormalize([cp * cr, -cp * sr, -sp * cr, -sp * sr]);
+  return quatNormalize([cp * cr, cp * sr, -sp * cr, sp * sr]);
 }
 
 function wrapAngleDeg180(deg: number): number {
@@ -124,7 +126,7 @@ function wrapAngleDeg180(deg: number): number {
 }
 
 function eulerPitchRollToMountQuatInv(pitchDeg: number, rollDeg: number): Quaternion {
-  const hp = (-pitchDeg * DEG2RAD) / 2;
+  const hp = (pitchDeg * DEG2RAD) / 2;
   const hr = (-rollDeg * DEG2RAD) / 2;
   const qPitch: Quaternion = [Math.cos(hp), 0, Math.sin(hp), 0];
   const qRoll: Quaternion = [Math.cos(hr), Math.sin(hr), 0, 0];

@@ -229,7 +229,10 @@ export function generateScenarioRawSamples(
           if (tMs >= flightStart && tMs <= flightEnd) {
             inFlight = true;
             extraMagG = -0.78;
-            gyroZ += (isDom ? 1 : -1) * spec.yawRateDps * 0.7;
+            const flightYaw = (isDom ? 1 : -1) * spec.yawRateDps * 0.7;
+            const mountPRad = (mountTiltPitchDeg * Math.PI) / 180;
+            gyroX += flightYaw * Math.sin(mountPRad);
+            gyroZ += flightYaw * Math.cos(mountPRad);
           }
         }
 
@@ -241,12 +244,16 @@ export function generateScenarioRawSamples(
           const footPitchTarget = isDom ? spec.domPitchMaxDeg : spec.domPitchMaxDeg * 0.45;
           extraPitchDeg += footPitchTarget * gEnv;
           extraRollDeg += (foot === "right" ? 1 : -1) * footRollTarget * gEnv;
-          // Note: in Madgwick body frame, +rollDeg (right side down) corresponds to -gxDps,
-          // and +pitchDeg (toe up) corresponds to -gyDps; integral of gEnv (sigma=28ms) is 0.0702s (1 / 0.0702 = 14.25).
-          gyroX += (foot === "right" ? -1 : 1) * footRollTarget * 14.4 * gEnv;
+          // Project horizontal roll (+roll = right edge down) and Earth-vertical yaw into the
+          // pitched shoe-lace body frame (+X toe, +Y left, +Z up) so yaw doesn't spuriously couple into roll;
+          // integral of gEnv (sigma=28ms) is 0.0702s (1 / 0.0702 = 14.25).
+          const curPitchRad = ((mountTiltPitchDeg + extraPitchDeg) * Math.PI) / 180;
+          const rollRateDps = (foot === "right" ? 1 : -1) * footRollTarget * 14.4 * gEnv;
+          const yawRateDps = (isDom ? 1 : -1) * spec.yawRateDps * gEnv;
+          gyroX += rollRateDps * Math.cos(curPitchRad) + yawRateDps * Math.sin(curPitchRad);
           const pitchSwingMag = Math.max(95, Math.abs(footPitchTarget) * 14.4);
           gyroY += (footPitchTarget >= 0 ? -1 : 1) * pitchSwingMag * gEnv;
-          gyroZ += (isDom ? 1 : -1) * spec.yawRateDps * gEnv;
+          gyroZ += -rollRateDps * Math.sin(curPitchRad) + yawRateDps * Math.cos(curPitchRad);
         }
       }
 

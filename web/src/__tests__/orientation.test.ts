@@ -5,6 +5,7 @@ import {
   createDefaultCalibration,
   eulerToGravityBody,
   processFootSample,
+  quatToEulerDeg,
 } from "@/lib/biomechanics/orientation";
 import {
   createTelemetryBuffer,
@@ -173,5 +174,75 @@ describe("orientation & 2s instep tilt calibration", () => {
     // True lateral inversion (+28 deg on right foot, -28 deg on left foot) preserves full clinical angle
     expect(computeEffectiveInversionDeg("right", 28)).toBe(28);
     expect(computeEffectiveInversionDeg("left", -28)).toBe(28);
+  });
+
+  it("matches right-handed physical MPU6050 roll sign (+ayG / +gxDps => +rollDeg right edge down)", () => {
+    // Physical MPU6050 flat on shoe (+X toe, +Y left, +Z up):
+    // Tilting RIGHT edge down by +30 deg lifts +Y uphill (ayG = +0.5g, azG = +0.866g)
+    // and rotates positively around +X (+gxDps > 0).
+    const cal = createDefaultCalibration();
+    const staticFilter = new MadgwickAHRS(0.12);
+    const staticRoll = processFootSample(
+      {
+        foot: "right",
+        tMs: 0,
+        seq: 0,
+        axG: 0,
+        ayG: Math.sin((30 * Math.PI) / 180),
+        azG: Math.cos((30 * Math.PI) / 180),
+        gxDps: 0,
+        gyDps: 0,
+        gzDps: 0,
+      },
+      cal,
+      staticFilter,
+      0.01
+    );
+    expect(staticRoll.rollDeg).toBeGreaterThan(28.5);
+    expect(staticRoll.rollDeg).toBeLessThan(31.5);
+    expect(quatToEulerDeg(staticFilter.getQuaternion()).rollDeg).toBeGreaterThan(28.5);
+
+    // Dynamic roll integration: start flat, apply +150 dps around +X for 0.2s (+30 deg right edge down)
+    const dynFilter = new MadgwickAHRS(0.08);
+    for (let i = 0; i < 30; i++) {
+      processFootSample(
+        {
+          foot: "right",
+          tMs: i * 10,
+          seq: i,
+          axG: 0,
+          ayG: 0,
+          azG: 1,
+          gxDps: 0,
+          gyDps: 0,
+          gzDps: 0,
+        },
+        cal,
+        dynFilter,
+        0.01
+      );
+    }
+    let lastDyn = staticRoll;
+    for (let i = 0; i < 20; i++) {
+      const angRad = (((i + 1) * 1.5) * Math.PI) / 180;
+      lastDyn = processFootSample(
+        {
+          foot: "right",
+          tMs: 300 + i * 10,
+          seq: 30 + i,
+          axG: 0,
+          ayG: Math.sin(angRad),
+          azG: Math.cos(angRad),
+          gxDps: 150,
+          gyDps: 0,
+          gzDps: 0,
+        },
+        cal,
+        dynFilter,
+        0.01
+      );
+    }
+    expect(lastDyn.rollDeg).toBeGreaterThan(27);
+    expect(lastDyn.rollDeg).toBeLessThan(33);
   });
 });

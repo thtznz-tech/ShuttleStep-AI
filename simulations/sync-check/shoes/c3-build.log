@@ -1,0 +1,61 @@
+Processing c3_left (board: esp32-c3-devkitm-1; platform: espressif32; framework: arduino)
+--------------------------------------------------------------------------------
+Tool Manager: Installing espressif/toolchain-riscv32-esp @ 8.4.0+2021r2-patch5
+Downloading 0% 10% 20% 30% 40% 50% 60% 70% 80% 90% 100%
+Unpacking 0% 10% 20% 30% 40% 50% 60% 70% 80% 90% 100%
+Tool Manager: toolchain-riscv32-esp@8.4.0+2021r2-patch5 has been installed!
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/espressif32/esp32-c3-devkitm-1.html
+PLATFORM: Espressif 32 (6.10.0) > Espressif ESP32-C3-DevKitM-1
+HARDWARE: ESP32C3 160MHz, 320KB RAM, 4MB Flash
+DEBUG: Current (cmsis-dap) External (cmsis-dap, esp-bridge, esp-builtin, esp-prog, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa)
+PACKAGES:
+ - framework-arduinoespressif32 @ 3.20017.241212+sha.dcc1105b
+ - tool-esptoolpy @ 1.40501.0 (4.5.1)
+ - toolchain-riscv32-esp @ 8.4.0+2021r2-patch5
+Converting foot_node.ino
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 33 compatible libraries
+Scanning dependencies...
+Dependency Graph
+|-- WiFi @ 2.0.0
+|-- Wire @ 2.0.0
+Building in release mode
+Compiling .pio\build\c3_left\src\foot_node.ino.cpp.o
+*** [.pio\build\c3_left\bootloader.bin] Source `<HOME>\Desktop\ShuttleStep-AI-review\receiver-check\.pio-core\packages\framework-arduinoespressif32\tools\sdk\esp32c3\bin\bootloader_qio_80m.elf' not found, needed by target `.pio\build\c3_left\bootloader.bin'.
+riscv32-esp-elf-g++: error: CreateProcess: No such file or directory
+*** [.pio\build\c3_left\src\foot_node.ino.cpp.o] Error 1
+========================= [FAILED] Took 204.28 seconds =========================
+
+Processing c3_right (board: esp32-c3-devkitm-1; platform: espressif32; framework: arduino)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/espressif32/esp32-c3-devkitm-1.html
+PLATFORM: Espressif 32 (6.10.0) > Espressif ESP32-C3-DevKitM-1
+HARDWARE: ESP32C3 160MHz, 320KB RAM, 4MB Flash
+DEBUG: Current (cmsis-dap) External (cmsis-dap, esp-bridge, esp-builtin, esp-prog, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa)
+PACKAGES:
+ - framework-arduinoespressif32 @ 3.20017.241212+sha.dcc1105b
+ - tool-esptoolpy @ 1.40501.0 (4.5.1)
+ - toolchain-riscv32-esp @ 8.4.0+2021r2-patch5
+Converting foot_node.ino
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 33 compatible libraries
+Scanning dependencies...
+Dependency Graph
+|-- WiFi @ 2.0.0
+|-- Wire @ 2.0.0
+Building in release mode
+Compiling .pio\build\c3_right\src\foot_node.ino.cpp.o
+*** [.pio\build\c3_right\bootloader.bin] Source `<HOME>\Desktop\ShuttleStep-AI-review\receiver-check\.pio-core\packages\framework-arduinoespressif32\tools\sdk\esp32c3\bin\bootloader_qio_80m.elf' not found, needed by target `.pio\build\c3_right\bootloader.bin'.
+riscv32-esp-elf-g++: error: CreateProcess: No such file or directory
+*** [.pio\build\c3_right\src\foot_node.ino.cpp.o] Error 1
+
+========================== [FAILED] Took 1.12 seconds ==========================
+Environment    Status    Duration
+-------------  --------  ------------
+c3_left        FAILED    00:03:24.276
+c3_right       FAILED    00:00:01.121
+==================== 2 failed, 0 succeeded in 00:03:25.397 ====================

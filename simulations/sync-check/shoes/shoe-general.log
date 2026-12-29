@@ -1,0 +1,45 @@
+Processing esp32dev (board: esp32dev; platform: espressif32; framework: arduino)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/espressif32/esp32dev.html
+PLATFORM: Espressif 32 (6.10.0) > Espressif ESP32 Dev Module
+HARDWARE: ESP32 240MHz, 320KB RAM, 4MB Flash
+DEBUG: Current (cmsis-dap) External (cmsis-dap, esp-bridge, esp-prog, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa)
+PACKAGES:
+ - framework-arduinoespressif32 @ 3.20017.241212+sha.dcc1105b
+ - tool-esptoolpy @ 1.40501.0 (4.5.1)
+ - toolchain-xtensa-esp32 @ 8.4.0+2021r2-patch5
+Converting foot_node.ino
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 33 compatible libraries
+Scanning dependencies...
+Dependency Graph
+|-- WiFi @ 2.0.0
+|-- Wire @ 2.0.0
+Building in release mode
+Compiling .pio\build\esp32dev\src\foot_node.ino.cpp.o
+Building .pio\build\esp32dev\bootloader.bin
+Generating partitions .pio\build\esp32dev\partitions.bin
+Compiling .pio\build\esp32dev\lib2f3\WiFi\WiFi.cpp.o
+Compiling .pio\build\esp32dev\lib2f3\WiFi\WiFiAP.cpp.o
+esptool.py v4.5.1
+Creating esp32 image...
+Merged 1 ELF section
+Successfully created esp32 image.
+Compiling .pio\build\esp32dev\lib2f3\WiFi\WiFiClient.cpp.o
+<HOME>/Desktop/ShuttleStep-AI/firmware/foot_node/foot_node.ino:127:32: error: 'esp_now_recv_info_t' does not name a type; did you mean 'esp_now_peer_info_t'?
+ static bool mpuReadBytes(uint8_t reg, uint8_t* buf, uint8_t len) {
+                                ^~~~~~~~~~~~~~~~~~~
+                                esp_now_peer_info_t
+<HOME>/Desktop/ShuttleStep-AI/firmware/foot_node/foot_node.ino:129:32: error: 'wifi_tx_info_t' does not name a type; did you mean 'wifi_sta_info_t'?
+   Wire.write(reg);
+                                ^
+                                wifi_sta_info_t
+*** [.pio\build\esp32dev\src\foot_node.ino.cpp.o] Error 1
+========================== [FAILED] Took 3.49 seconds ==========================
+
+Environment    Status    Duration
+-------------  --------  ------------
+esp32dev       FAILED    00:00:03.494
+==================== 1 failed, 0 succeeded in 00:00:03.494 ====================

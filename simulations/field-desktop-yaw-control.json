@@ -1,0 +1,26 @@
+{
+  "clean-right": {
+    "count": 116,
+    "ankleFlags": 52,
+    "ankleTargetHits": 28,
+    "ankleTargets": 28
+  },
+  "clean-left": {
+    "count": 116,
+    "ankleFlags": 0,
+    "ankleTargetHits": 0,
+    "ankleTargets": 28
+  },
+  "yawControl-right": {
+    "count": 116,
+    "ankleFlags": 0,
+    "ankleTargetHits": 0,
+    "ankleTargets": 28
+  },
+  "yawControl-left": {
+    "count": 116,
+    "ankleFlags": 52,
+    "ankleTargetHits": 28,
+    "ankleTargets": 28
+  }
+}

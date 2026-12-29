@@ -1,0 +1,357 @@
+[
+  {
+    "target": "split_step",
+    "predictions": [
+      {
+        "footworkClass": "split_step",
+        "confidence": 0.9,
+        "probabilities": [
+          0.9,
+          0.05,
+          0.05,
+          0,
+          0
+        ]
+      },
+      {
+        "footworkClass": "split_step",
+        "confidence": 0.85,
+        "probabilities": [
+          0.85,
+          0.1,
+          0.05,
+          0,
+          0
+        ]
+      },
+      {
+        "footworkClass": "split_step",
+        "confidence": 0.85,
+        "probabilities": [
+          0.85,
+          0.1,
+          0.05,
+          0,
+          0
+        ]
+      },
+      {
+        "footworkClass": "split_step",
+        "confidence": 0.85,
+        "probabilities": [
+          0.85,
+          0.1,
+          0.05,
+          0,
+          0
+        ]
+      },
+      {
+        "footworkClass": "split_step",
+        "confidence": 0.85,
+        "probabilities": [
+          0.85,
+          0.1,
+          0.05,
+          0,
+          0
+        ]
+      },
+      {
+        "footworkClass": "split_step",
+        "confidence": 0.85,
+        "probabilities": [
+          0.85,
+          0.1,
+          0.05,
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  {
+    "target": "lunge",
+    "predictions": [
+      {
+        "footworkClass": "lunge",
+        "confidence": 0.65,
+        "probabilities": [
+          0.15,
+          0.65,
+          0.1,
+          0.05,
+          0.05
+        ]
+      },
+      {
+        "footworkClass": "lunge",
+        "confidence": 0.7,
+        "probabilities": [
+          0.15,
+          0.7,
+          0.05,
+          0.05,
+          0.05
+        ]
+      },
+      {
+        "footworkClass": "lunge",
+        "confidence": 0.675,
+        "probabilities": [
+          0.15,
+          0.675,
+          0.05,
+          0.075,
+          0.05
+        ]
+      },
+      {
+        "footworkClass": "lunge",
+        "confidence": 0.7,
+        "probabilities": [
+          0.15,
+          0.7,
+          0.05,
+          0.05,
+          0.05
+        ]
+      },
+      {
+        "footworkClass": "lunge",
+        "confidence": 0.7,
+        "probabilities": [
+          0.15,
+          0.7,
+          0.05,
+          0.05,
+          0.05
+        ]
+      },
+      {
+        "footworkClass": "lunge",
+        "confidence": 0.7,
+        "probabilities": [
+          0.15,
+          0.7,
+          0.05,
+          0.05,
+          0.05
+        ]
+      }
+    ]
+  },
+  {
+    "target": "chasse",
+    "predictions": [
+      {
+        "footworkClass": "chasse",
+        "confidence": 0.9,
+        "probabilities": [
+          0.1,
+          0,
+          0.9,
+          0,
+          0
+        ]
+      },
+      {
+        "footworkClass": "chasse",
+        "confidence": 0.75,
+        "probabilities": [
+          0.2,
+          0.05,
+          0.75,
+          0,
+          0
+        ]
+      },
+      {
+        "footworkClass": "chasse",
+        "confidence": 0.75,
+        "probabilities": [
+          0.2,
+          0.05,
+          0.75,
+          0,
+          0
+        ]
+      },
+      {
+        "footworkClass": "chasse",
+        "confidence": 0.75,
+        "probabilities": [
+          0.2,
+          0.05,
+          0.75,
+          0,
+          0
+        ]
+      },
+      {
+        "footworkClass": "chasse",
+        "confidence": 0.75,
+        "probabilities": [
+          0.2,
+          0.05,
+          0.75,
+          0,
+          0
+        ]
+      },
+      {
+        "footworkClass": "chasse",
+        "confidence": 0.75,
+        "probabilities": [
+          0.2,
+          0.05,
+          0.75,
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  {
+    "target": "crossover",
+    "predictions": [
+      {
+        "footworkClass": "crossover",
+        "confidence": 0.708,
+        "probabilities": [
+          0.12500000000000003,
+          0.05000000000000001,
+          0.10000000000000002,
+          0.7083333333333335,
+          0.01666666666666667
+        ]
+      },
+      {
+        "footworkClass": "crossover",
+        "confidence": 0.708,
+        "probabilities": [
+          0.12500000000000003,
+          0.05000000000000001,
+          0.10000000000000002,
+          0.7083333333333335,
+          0.01666666666666667
+        ]
+      },
+      {
+        "footworkClass": "crossover",
+        "confidence": 0.725,
+        "probabilities": [
+          0.125,
+          0.05,
+          0.1,
+          0.725,
+          0
+        ]
+      },
+      {
+        "footworkClass": "crossover",
+        "confidence": 0.725,
+        "probabilities": [
+          0.125,
+          0.05,
+          0.1,
+          0.725,
+          0
+        ]
+      },
+      {
+        "footworkClass": "crossover",
+        "confidence": 0.725,
+        "probabilities": [
+          0.125,
+          0.05,
+          0.1,
+          0.725,
+          0
+        ]
+      },
+      {
+        "footworkClass": "crossover",
+        "confidence": 0.725,
+        "probabilities": [
+          0.125,
+          0.05,
+          0.1,
+          0.725,
+          0
+        ]
+      }
+    ]
+  },
+  {
+    "target": "jump_scissor",
+    "predictions": [
+      {
+        "footworkClass": "jump_scissor",
+        "confidence": 0.717,
+        "probabilities": [
+          0.05,
+          0,
+          0.1,
+          0.13333333333333333,
+          0.7166666666666666
+        ]
+      },
+      {
+        "footworkClass": "jump_scissor",
+        "confidence": 0.767,
+        "probabilities": [
+          0.05,
+          0.05,
+          0.05,
+          0.08333333333333333,
+          0.7666666666666666
+        ]
+      },
+      {
+        "footworkClass": "jump_scissor",
+        "confidence": 0.767,
+        "probabilities": [
+          0.05,
+          0.05,
+          0.05,
+          0.08333333333333333,
+          0.7666666666666666
+        ]
+      },
+      {
+        "footworkClass": "jump_scissor",
+        "confidence": 0.767,
+        "probabilities": [
+          0.05,
+          0.05,
+          0.05,
+          0.08333333333333333,
+          0.7666666666666666
+        ]
+      },
+      {
+        "footworkClass": "jump_scissor",
+        "confidence": 0.767,
+        "probabilities": [
+          0.05,
+          0.05,
+          0.05,
+          0.08333333333333333,
+          0.7666666666666666
+        ]
+      },
+      {
+        "footworkClass": "jump_scissor",
+        "confidence": 0.767,
+        "probabilities": [
+          0.05,
+          0.05,
+          0.05,
+          0.08333333333333333,
+          0.7666666666666666
+        ]
+      }
+    ]
+  }
+]

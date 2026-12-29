@@ -1,0 +1,6 @@
+### Result
+[{"side":"right","scoreCount":8,"steps":["split_step","split_step","chasse","chasse","chasse","lunge","crossover","jump_scissor","uncertain","uncertain"]},{"side":"left","scoreCount":8,"steps":["split_step","split_step","chasse","chasse","chasse","lunge","crossover","jump_scissor","uncertain","uncertain"]}]
+### Ran Playwright code
+```js
+// Run code from round3-challenge-ui.js
+```

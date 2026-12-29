@@ -1,0 +1,297 @@
+Processing c3_left (board: esp32-c3-devkitm-1; platform: espressif32; framework: arduino)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/espressif32/esp32-c3-devkitm-1.html
+PLATFORM: Espressif 32 (6.10.0) > Espressif ESP32-C3-DevKitM-1
+HARDWARE: ESP32C3 160MHz, 320KB RAM, 4MB Flash
+DEBUG: Current (cmsis-dap) External (cmsis-dap, esp-bridge, esp-builtin, esp-prog, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa)
+PACKAGES:
+ - framework-arduinoespressif32 @ 3.20017.241212+sha.dcc1105b
+ - tool-esptoolpy @ 1.40501.0 (4.5.1)
+ - toolchain-riscv32-esp @ 8.4.0+2021r2-patch5
+Converting foot_node.ino
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 33 compatible libraries
+Scanning dependencies...
+Dependency Graph
+|-- WiFi @ 2.0.0
+|-- Wire @ 2.0.0
+Building in release mode
+Compiling .pio\build\c3_left\src\foot_node.ino.cpp.o
+Building .pio\build\c3_left\bootloader.bin
+Generating partitions .pio\build\c3_left\partitions.bin
+Compiling .pio\build\c3_left\lib2f3\WiFi\WiFi.cpp.o
+Compiling .pio\build\c3_left\lib2f3\WiFi\WiFiAP.cpp.o
+esptool.py v4.5.1
+Creating esp32c3 image...
+Merged 1 ELF section
+Successfully created esp32c3 image.
+Compiling .pio\build\c3_left\lib2f3\WiFi\WiFiClient.cpp.o
+Compiling .pio\build\c3_left\lib2f3\WiFi\WiFiGeneric.cpp.o
+Compiling .pio\build\c3_left\lib2f3\WiFi\WiFiMulti.cpp.o
+In file included from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal.h:83,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/Arduino.h:36,
+                 from <HOME>\AppData\Local\Temp\tmpp4pgzb78:1:
+<HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal-gpio.h:29:10: fatal error: pins_arduino.h: No such file or directory
+
+**********************************************************************
+* Looking for pins_arduino.h dependency? Check our library registry!
+*
+* CLI  > platformio lib search "header:pins_arduino.h"
+* Web  > https://registry.platformio.org/search?q=header:pins_arduino.h
+*
+**********************************************************************
+
+ #include "pins_arduino.h"
+          ^~~~~~~~~~~~~~~~
+compilation terminated.
+*** [.pio\build\c3_left\src\foot_node.ino.cpp.o] Error 1
+In file included from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal.h:83,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/Arduino.h:36,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiClient.h:24,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiClient.cpp:20:
+<HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal-gpio.h:29:10: fatal error: pins_arduino.h: No such file or directory
+
+**********************************************************************
+* Looking for pins_arduino.h dependency? Check our library registry!
+*
+* CLI  > platformio lib search "header:pins_arduino.h"
+* Web  > https://registry.platformio.org/search?q=header:pins_arduino.h
+*
+**********************************************************************
+
+ #include "pins_arduino.h"
+          ^~~~~~~~~~~~~~~~
+compilation terminated.
+*** [.pio\build\c3_left\lib2f3\WiFi\WiFiClient.cpp.o] Error 1
+In file included from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal.h:83,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/Arduino.h:36,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiClient.h:24,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFi.h:37,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiGeneric.cpp:25:
+<HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal-gpio.h:29:10: fatal error: pins_arduino.h: No such file or directory
+
+**********************************************************************
+* Looking for pins_arduino.h dependency? Check our library registry!
+*
+* CLI  > platformio lib search "header:pins_arduino.h"
+* Web  > https://registry.platformio.org/search?q=header:pins_arduino.h
+*
+**********************************************************************
+
+ #include "pins_arduino.h"
+          ^~~~~~~~~~~~~~~~
+compilation terminated.
+In file included from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal.h:83,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/Arduino.h:36,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiClient.h:24,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFi.h:37,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFi.cpp:24:
+<HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal-gpio.h:29:10: fatal error: pins_arduino.h: No such file or directory
+
+**********************************************************************
+* Looking for pins_arduino.h dependency? Check our library registry!
+*
+* CLI  > platformio lib search "header:pins_arduino.h"
+* Web  > https://registry.platformio.org/search?q=header:pins_arduino.h
+*
+**********************************************************************
+
+ #include "pins_arduino.h"
+          ^~~~~~~~~~~~~~~~
+compilation terminated.
+In file included from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal.h:83,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/Arduino.h:36,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiClient.h:24,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFi.h:37,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiAP.cpp:25:
+<HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal-gpio.h:29:10: fatal error: pins_arduino.h: No such file or directory
+
+**********************************************************************
+* Looking for pins_arduino.h dependency? Check our library registry!
+*
+* CLI  > platformio lib search "header:pins_arduino.h"
+* Web  > https://registry.platformio.org/search?q=header:pins_arduino.h
+*
+**********************************************************************
+
+ #include "pins_arduino.h"
+          ^~~~~~~~~~~~~~~~
+compilation terminated.
+In file included from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal.h:83,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/Arduino.h:36,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiClient.h:24,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFi.h:37,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiMulti.h:29,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiMulti.cpp:26:
+<HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal-gpio.h:29:10: fatal error: pins_arduino.h: No such file or directory
+
+**********************************************************************
+* Looking for pins_arduino.h dependency? Check our library registry!
+*
+* CLI  > platformio lib search "header:pins_arduino.h"
+* Web  > https://registry.platformio.org/search?q=header:pins_arduino.h
+*
+**********************************************************************
+
+ #include "pins_arduino.h"
+          ^~~~~~~~~~~~~~~~
+compilation terminated.
+*** [.pio\build\c3_left\lib2f3\WiFi\WiFiGeneric.cpp.o] Error 1
+*** [.pio\build\c3_left\lib2f3\WiFi\WiFiAP.cpp.o] Error 1
+*** [.pio\build\c3_left\lib2f3\WiFi\WiFi.cpp.o] Error 1
+*** [.pio\build\c3_left\lib2f3\WiFi\WiFiMulti.cpp.o] Error 1
+
+========================= [FAILED] Took 10.71 seconds =========================
+Processing c3_right (board: esp32-c3-devkitm-1; platform: espressif32; framework: arduino)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/espressif32/esp32-c3-devkitm-1.html
+PLATFORM: Espressif 32 (6.10.0) > Espressif ESP32-C3-DevKitM-1
+HARDWARE: ESP32C3 160MHz, 320KB RAM, 4MB Flash
+DEBUG: Current (cmsis-dap) External (cmsis-dap, esp-bridge, esp-builtin, esp-prog, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa)
+PACKAGES:
+ - framework-arduinoespressif32 @ 3.20017.241212+sha.dcc1105b
+ - tool-esptoolpy @ 1.40501.0 (4.5.1)
+ - toolchain-riscv32-esp @ 8.4.0+2021r2-patch5
+Converting foot_node.ino
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 33 compatible libraries
+Scanning dependencies...
+Dependency Graph
+|-- WiFi @ 2.0.0
+|-- Wire @ 2.0.0
+Building in release mode
+Compiling .pio\build\c3_right\src\foot_node.ino.cpp.o
+Building .pio\build\c3_right\bootloader.bin
+Generating partitions .pio\build\c3_right\partitions.bin
+Compiling .pio\build\c3_right\lib2f3\WiFi\WiFi.cpp.o
+Compiling .pio\build\c3_right\lib2f3\WiFi\WiFiAP.cpp.o
+Compiling .pio\build\c3_right\lib2f3\WiFi\WiFiClient.cpp.o
+Compiling .pio\build\c3_right\lib2f3\WiFi\WiFiGeneric.cpp.o
+esptool.py v4.5.1
+Creating esp32c3 image...
+Merged 1 ELF section
+Successfully created esp32c3 image.
+Compiling .pio\build\c3_right\lib2f3\WiFi\WiFiMulti.cpp.o
+In file included from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal.h:83,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/Arduino.h:36,
+                 from <HOME>\AppData\Local\Temp\tmpilasx9tu:1:
+<HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal-gpio.h:29:10: fatal error: pins_arduino.h: No such file or directory
+
+**********************************************************************
+* Looking for pins_arduino.h dependency? Check our library registry!
+*
+* CLI  > platformio lib search "header:pins_arduino.h"
+* Web  > https://registry.platformio.org/search?q=header:pins_arduino.h
+*
+**********************************************************************
+
+ #include "pins_arduino.h"
+          ^~~~~~~~~~~~~~~~
+compilation terminated.
+*** [.pio\build\c3_right\src\foot_node.ino.cpp.o] Error 1
+In file included from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal.h:83,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/Arduino.h:36,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiClient.h:24,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiClient.cpp:20:
+<HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal-gpio.h:29:10: fatal error: pins_arduino.h: No such file or directory
+
+**********************************************************************
+* Looking for pins_arduino.h dependency? Check our library registry!
+*
+* CLI  > platformio lib search "header:pins_arduino.h"
+* Web  > https://registry.platformio.org/search?q=header:pins_arduino.h
+*
+**********************************************************************
+
+ #include "pins_arduino.h"
+          ^~~~~~~~~~~~~~~~
+compilation terminated.
+*** [.pio\build\c3_right\lib2f3\WiFi\WiFiClient.cpp.o] Error 1
+In file included from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal.h:83,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/Arduino.h:36,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiClient.h:24,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFi.h:37,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFi.cpp:24:
+<HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal-gpio.h:29:10: fatal error: pins_arduino.h: No such file or directory
+
+**********************************************************************
+* Looking for pins_arduino.h dependency? Check our library registry!
+*
+* CLI  > platformio lib search "header:pins_arduino.h"
+* Web  > https://registry.platformio.org/search?q=header:pins_arduino.h
+*
+**********************************************************************
+
+ #include "pins_arduino.h"
+          ^~~~~~~~~~~~~~~~
+compilation terminated.
+In file included from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal.h:83,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/Arduino.h:36,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiClient.h:24,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFi.h:37,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiAP.cpp:25:
+<HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal-gpio.h:29:10: fatal error: pins_arduino.h: No such file or directory
+
+**********************************************************************
+* Looking for pins_arduino.h dependency? Check our library registry!
+*
+* CLI  > platformio lib search "header:pins_arduino.h"
+* Web  > https://registry.platformio.org/search?q=header:pins_arduino.h
+*
+**********************************************************************
+
+ #include "pins_arduino.h"
+          ^~~~~~~~~~~~~~~~
+compilation terminated.
+*** [.pio\build\c3_right\lib2f3\WiFi\WiFi.cpp.o] Error 1
+*** [.pio\build\c3_right\lib2f3\WiFi\WiFiAP.cpp.o] Error 1
+In file included from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal.h:83,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/Arduino.h:36,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiClient.h:24,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFi.h:37,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiGeneric.cpp:25:
+<HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal-gpio.h:29:10: fatal error: pins_arduino.h: No such file or directory
+
+**********************************************************************
+* Looking for pins_arduino.h dependency? Check our library registry!
+*
+* CLI  > platformio lib search "header:pins_arduino.h"
+* Web  > https://registry.platformio.org/search?q=header:pins_arduino.h
+*
+**********************************************************************
+
+ #include "pins_arduino.h"
+          ^~~~~~~~~~~~~~~~
+compilation terminated.
+*** [.pio\build\c3_right\lib2f3\WiFi\WiFiGeneric.cpp.o] Error 1
+In file included from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal.h:83,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/Arduino.h:36,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiClient.h:24,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFi.h:37,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiMulti.h:29,
+                 from <HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiMulti.cpp:26:
+<HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/cores/esp32/esp32-hal-gpio.h:29:10: fatal error: pins_arduino.h: No such file or directory
+
+**********************************************************************
+* Looking for pins_arduino.h dependency? Check our library registry!
+*
+* CLI  > platformio lib search "header:pins_arduino.h"
+* Web  > https://registry.platformio.org/search?q=header:pins_arduino.h
+*
+**********************************************************************
+
+ #include "pins_arduino.h"
+          ^~~~~~~~~~~~~~~~
+compilation terminated.
+*** [.pio\build\c3_right\lib2f3\WiFi\WiFiMulti.cpp.o] Error 1
+
+========================== [FAILED] Took 2.83 seconds ==========================
+Environment    Status    Duration
+-------------  --------  ------------
+c3_left        FAILED    00:00:10.707
+c3_right       FAILED    00:00:02.829
+==================== 2 failed, 0 succeeded in 00:00:13.536 ====================

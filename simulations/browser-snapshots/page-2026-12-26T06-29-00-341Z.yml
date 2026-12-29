@@ -1,0 +1,133 @@
+- generic [ref=e1]:
+  - generic [ref=e2]:
+    - banner [ref=e3]:
+      - generic [ref=e4]:
+        - generic [ref=e9]:
+          - generic [ref=e10]:
+            - heading "ShuttleStep AI" [level=1] [ref=e11]
+            - generic [ref=e12]: ESP-NOW 100Hz
+          - paragraph [ref=e13]: 雙腳羽球腳步辨識 × Gemini 生物力學教練
+        - generic [ref=e14]:
+          - generic [ref=e15]: 尚未連線感測器
+          - button "物理演算法（預設）" [ref=e18]
+          - button "3D 姿態 ON" [ref=e23]
+    - tablist "主功能分頁" [ref=e28]:
+      - generic [ref=e29]:
+        - tab "即時訓練監測" [ref=e30]
+        - tab "AI 教練報告" [ref=e34]
+        - tab "標記與自訓 ML" [selected] [ref=e39]
+        - tab "歷史紀錄與趨勢" [ref=e49]
+        - tab "硬體接線指南" [ref=e55]
+    - main [ref=e60]:
+      - tabpanel "標記與自訓 ML" [ref=e137]:
+        - generic [ref=e138]:
+          - generic [ref=e140]:
+            - generic [ref=e141]:
+              - heading "標記錄製與自訓機器學習工作坊" [level=2] [ref=e142]
+              - paragraph [ref=e143]: 預設系統採「物理生物力學演算法」開箱即用；當你想針對個人步伐習慣提升分類準確率時，可於此收集標記樣本 → 匯出給 Python 訓練 → 匯回瀏覽器並於頂部一鍵切換至「自訓 ML 模型」。
+            - generic [ref=e144]:
+              - button "物理演算法" [ref=e145]
+              - button "自訓 ML 模型" [disabled] [ref=e146]
+          - generic [ref=e147]:
+            - generic [ref=e148]:
+              - heading "1. 收集並標記步伐樣本" [level=3] [ref=e149]
+              - generic [ref=e150]:
+                - button "啟動步" [ref=e151]
+                - button "弓箭步煞車" [ref=e153]
+                - button "並步／墊步" [ref=e155]
+                - button "交叉步" [ref=e157]
+                - button "後場起跳／剪刀腳" [ref=e159]
+              - generic [ref=e161]:
+                - generic [ref=e162]:
+                  - text: 參與者代碼
+                  - textbox "參與者代碼" [ref=e163]:
+                    - /placeholder: 例如 P01，同一人沿用同一代碼
+                - paragraph [ref=e164]: 同一人或同一場次會分在同一組。每類至少需要兩個獨立組別才能估算準確率。
+              - generic [ref=e165]:
+                - button "標記最新偵測步伐為「啟動步」" [disabled] [ref=e166]
+                - button "快速產生示範標記集" [active] [ref=e168]
+              - generic [ref=e172]:
+                - generic [ref=e173]:
+                  - generic [ref=e174]: 啟動步
+                  - generic [ref=e176]: 10 筆
+                - generic [ref=e177]:
+                  - generic [ref=e178]: 弓箭步煞車
+                  - generic [ref=e180]: 10 筆
+                - generic [ref=e181]:
+                  - generic [ref=e182]: 並步／墊步
+                  - generic [ref=e184]: 10 筆
+                - generic [ref=e185]:
+                  - generic [ref=e186]: 交叉步
+                  - generic [ref=e188]: 10 筆
+                - generic [ref=e189]:
+                  - generic [ref=e190]: 後場起跳／剪刀腳
+                  - generic [ref=e192]: 10 筆
+              - generic [ref=e193]:
+                - generic [ref=e194]: 總計 50 筆（建議每類至少 10–20 筆）
+                - generic [ref=e195]:
+                  - button "匯出訓練集 JSON" [ref=e196]
+                  - button "清空" [ref=e200]
+            - generic [ref=e204]:
+              - heading "2. Python 訓練指令（零相依自動降級）" [level=3] [ref=e205]
+              - paragraph [ref=e206]: "支援 `scikit-learn` Random Forest 優先；未安裝時自動切換純 Python CART Random Forest，兩者輸出格式完全一致："
+              - generic [ref=e207]:
+                - code [ref=e208]: python ml/train_classifier.py --input badminton_labeled_dataset.json --output custom_model.json
+                - button "複製指令" [ref=e209]
+              - 'heading "3. 匯入 `custom_model.json` 並啟用" [level=3] [ref=e213]'
+              - generic [ref=e214] [cursor=pointer]:
+                - generic [ref=e218]: 點擊選擇 custom_model.json 上傳驗證
+                - generic [ref=e219]: 自動驗證 24 維特徵順序、5 類標籤與決策樹結構
+          - generic [ref=e225]:
+            - heading "最新標記樣本（顯示前 10 筆）" [level=3] [ref=e226]
+            - generic [ref=e227]:
+              - generic [ref=e228]:
+                - generic [ref=e229]:
+                  - text: 啟動步模擬示範：峰值 3.17g / Δt 20ms
+                  - generic [ref=e230]: simulator · demo_1798266539772_split_step · 1380 ms
+                - button "刪除樣本" [ref=e231]
+              - generic [ref=e235]:
+                - generic [ref=e236]:
+                  - text: 啟動步模擬示範：峰值 3.17g / Δt 20ms
+                  - generic [ref=e237]: simulator · demo_1798266539772_split_step · 2430 ms
+                - button "刪除樣本" [ref=e238]
+              - generic [ref=e242]:
+                - generic [ref=e243]:
+                  - text: 啟動步模擬示範：峰值 3.19g / Δt 20ms
+                  - generic [ref=e244]: simulator · demo_1798266539772_split_step · 3480 ms
+                - button "刪除樣本" [ref=e245]
+              - generic [ref=e249]:
+                - generic [ref=e250]:
+                  - text: 啟動步模擬示範：峰值 3.22g / Δt 20ms
+                  - generic [ref=e251]: simulator · demo_1798266539772_split_step · 4530 ms
+                - button "刪除樣本" [ref=e252]
+              - generic [ref=e256]:
+                - generic [ref=e257]:
+                  - text: 啟動步模擬示範：峰值 3.23g / Δt 20ms
+                  - generic [ref=e258]: simulator · demo_1798266539772_split_step · 5580 ms
+                - button "刪除樣本" [ref=e259]
+              - generic [ref=e263]:
+                - generic [ref=e264]:
+                  - text: 啟動步模擬示範：峰值 3.23g / Δt 20ms
+                  - generic [ref=e265]: simulator · demo_1798266539772_split_step · 6630 ms
+                - button "刪除樣本" [ref=e266]
+              - generic [ref=e270]:
+                - generic [ref=e271]:
+                  - text: "啟動步模擬變體樣本 #1"
+                  - generic [ref=e272]: simulator · demo_1798266539772_split_step · 1380 ms
+                - button "刪除樣本" [ref=e273]
+              - generic [ref=e277]:
+                - generic [ref=e278]:
+                  - text: "啟動步模擬變體樣本 #2"
+                  - generic [ref=e279]: simulator · demo_1798266539772_split_step · 1380 ms
+                - button "刪除樣本" [ref=e280]
+              - generic [ref=e284]:
+                - generic [ref=e285]:
+                  - text: "啟動步模擬變體樣本 #3"
+                  - generic [ref=e286]: simulator · demo_1798266539772_split_step · 1380 ms
+                - button "刪除樣本" [ref=e287]
+              - generic [ref=e291]:
+                - generic [ref=e292]:
+                  - text: "啟動步模擬變體樣本 #4"
+                  - generic [ref=e293]: simulator · demo_1798266539772_split_step · 1380 ms
+                - button "刪除樣本" [ref=e294]
+  - alert [ref=e136]

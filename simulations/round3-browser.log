@@ -1,0 +1,12 @@
+### Result
+"refreshed"
+### Ran Playwright code
+```js
+// Run code from check-final-save.js
+```
+### Result
+[{"source":"simulator","events":9,"classified":9,"split":63.3,"score":29,"report":"offline_heuristic","timing":["ok"],"late":3},{"source":"usb","events":3,"classified":3,"split":null,"score":null,"timing":["suspect"],"late":0},{"source":"usb","events":3,"classified":3,"split":10,"score":100,"timing":["ok"],"late":0},{"source":"usb","events":3,"classified":3,"split":null,"score":null,"timing":["unknown"],"late":0},{"source":"simulator","events":3,"classified":3,"split":60,"score":33,"timing":["ok"],"late":1}]
+### Ran Playwright code
+```js
+// Run code from round3-browser.js
+```

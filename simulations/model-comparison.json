@@ -1,0 +1,614 @@
+[
+  {
+    "file": "motion-holdout",
+    "dataSha256": "9a2473771de89ff8459d2cd065785e962ab8bf7eaf68f4937400831831948ed0",
+    "engine": "baseline",
+    "source": "physics",
+    "correct": 1382,
+    "wrong": 208,
+    "missed": 10,
+    "matrix": {
+      "split_step": {
+        "split_step": 310,
+        "lunge": 0,
+        "chasse": 0,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 10
+      },
+      "lunge": {
+        "split_step": 0,
+        "lunge": 184,
+        "chasse": 136,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "chasse": {
+        "split_step": 62,
+        "lunge": 0,
+        "chasse": 258,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "crossover": {
+        "split_step": 0,
+        "lunge": 4,
+        "chasse": 6,
+        "crossover": 310,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "jump_scissor": {
+        "split_step": 0,
+        "lunge": 0,
+        "chasse": 0,
+        "crossover": 0,
+        "jump_scissor": 320,
+        "missing": 0
+      }
+    }
+  },
+  {
+    "file": "motion-holdout",
+    "dataSha256": "9a2473771de89ff8459d2cd065785e962ab8bf7eaf68f4937400831831948ed0",
+    "engine": "baseline",
+    "source": "legacy",
+    "correct": 1505,
+    "wrong": 85,
+    "missed": 10,
+    "matrix": {
+      "split_step": {
+        "split_step": 310,
+        "lunge": 0,
+        "chasse": 0,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 10
+      },
+      "lunge": {
+        "split_step": 0,
+        "lunge": 308,
+        "chasse": 12,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "chasse": {
+        "split_step": 16,
+        "lunge": 2,
+        "chasse": 302,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "crossover": {
+        "split_step": 0,
+        "lunge": 13,
+        "chasse": 4,
+        "crossover": 303,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "jump_scissor": {
+        "split_step": 0,
+        "lunge": 0,
+        "chasse": 0,
+        "crossover": 38,
+        "jump_scissor": 282,
+        "missing": 0
+      }
+    }
+  },
+  {
+    "file": "motion-holdout",
+    "dataSha256": "9a2473771de89ff8459d2cd065785e962ab8bf7eaf68f4937400831831948ed0",
+    "engine": "baseline",
+    "source": "fresh",
+    "correct": 1400,
+    "wrong": 190,
+    "missed": 10,
+    "matrix": {
+      "split_step": {
+        "split_step": 287,
+        "lunge": 2,
+        "chasse": 16,
+        "crossover": 5,
+        "jump_scissor": 0,
+        "missing": 10
+      },
+      "lunge": {
+        "split_step": 0,
+        "lunge": 187,
+        "chasse": 133,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "chasse": {
+        "split_step": 4,
+        "lunge": 13,
+        "chasse": 298,
+        "crossover": 5,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "crossover": {
+        "split_step": 0,
+        "lunge": 1,
+        "chasse": 6,
+        "crossover": 313,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "jump_scissor": {
+        "split_step": 0,
+        "lunge": 0,
+        "chasse": 0,
+        "crossover": 5,
+        "jump_scissor": 315,
+        "missing": 0
+      }
+    }
+  },
+  {
+    "file": "motion-holdout",
+    "dataSha256": "9a2473771de89ff8459d2cd065785e962ab8bf7eaf68f4937400831831948ed0",
+    "engine": "desktop",
+    "source": "physics",
+    "correct": 1586,
+    "wrong": 4,
+    "missed": 10,
+    "matrix": {
+      "split_step": {
+        "split_step": 310,
+        "lunge": 0,
+        "chasse": 0,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 10
+      },
+      "lunge": {
+        "split_step": 0,
+        "lunge": 316,
+        "chasse": 4,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "chasse": {
+        "split_step": 0,
+        "lunge": 0,
+        "chasse": 320,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "crossover": {
+        "split_step": 0,
+        "lunge": 0,
+        "chasse": 0,
+        "crossover": 320,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "jump_scissor": {
+        "split_step": 0,
+        "lunge": 0,
+        "chasse": 0,
+        "crossover": 0,
+        "jump_scissor": 320,
+        "missing": 0
+      }
+    }
+  },
+  {
+    "file": "motion-holdout",
+    "dataSha256": "9a2473771de89ff8459d2cd065785e962ab8bf7eaf68f4937400831831948ed0",
+    "engine": "desktop",
+    "source": "legacy",
+    "correct": 1264,
+    "wrong": 326,
+    "missed": 10,
+    "matrix": {
+      "split_step": {
+        "split_step": 310,
+        "lunge": 0,
+        "chasse": 0,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 10
+      },
+      "lunge": {
+        "split_step": 2,
+        "lunge": 55,
+        "chasse": 259,
+        "crossover": 0,
+        "jump_scissor": 4,
+        "missing": 0
+      },
+      "chasse": {
+        "split_step": 24,
+        "lunge": 0,
+        "chasse": 296,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "crossover": {
+        "split_step": 0,
+        "lunge": 0,
+        "chasse": 8,
+        "crossover": 312,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "jump_scissor": {
+        "split_step": 0,
+        "lunge": 0,
+        "chasse": 0,
+        "crossover": 29,
+        "jump_scissor": 291,
+        "missing": 0
+      }
+    }
+  },
+  {
+    "file": "motion-holdout",
+    "dataSha256": "9a2473771de89ff8459d2cd065785e962ab8bf7eaf68f4937400831831948ed0",
+    "engine": "desktop",
+    "source": "fresh",
+    "correct": 1501,
+    "wrong": 89,
+    "missed": 10,
+    "matrix": {
+      "split_step": {
+        "split_step": 288,
+        "lunge": 2,
+        "chasse": 16,
+        "crossover": 4,
+        "jump_scissor": 0,
+        "missing": 10
+      },
+      "lunge": {
+        "split_step": 0,
+        "lunge": 302,
+        "chasse": 18,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "chasse": {
+        "split_step": 7,
+        "lunge": 18,
+        "chasse": 283,
+        "crossover": 12,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "crossover": {
+        "split_step": 0,
+        "lunge": 0,
+        "chasse": 5,
+        "crossover": 315,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "jump_scissor": {
+        "split_step": 0,
+        "lunge": 0,
+        "chasse": 0,
+        "crossover": 7,
+        "jump_scissor": 313,
+        "missing": 0
+      }
+    }
+  },
+  {
+    "file": "motion-revised-holdout",
+    "dataSha256": "a513964282a26efa87efdb8a734e70a7b9135f0fb9a2410d60cac5d61329bca7",
+    "engine": "baseline",
+    "source": "physics",
+    "correct": 1295,
+    "wrong": 220,
+    "missed": 85,
+    "matrix": {
+      "split_step": {
+        "split_step": 241,
+        "lunge": 0,
+        "chasse": 0,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 79
+      },
+      "lunge": {
+        "split_step": 0,
+        "lunge": 198,
+        "chasse": 122,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "chasse": {
+        "split_step": 62,
+        "lunge": 0,
+        "chasse": 252,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 6
+      },
+      "crossover": {
+        "split_step": 0,
+        "lunge": 4,
+        "chasse": 32,
+        "crossover": 284,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "jump_scissor": {
+        "split_step": 0,
+        "lunge": 0,
+        "chasse": 0,
+        "crossover": 0,
+        "jump_scissor": 320,
+        "missing": 0
+      }
+    }
+  },
+  {
+    "file": "motion-revised-holdout",
+    "dataSha256": "a513964282a26efa87efdb8a734e70a7b9135f0fb9a2410d60cac5d61329bca7",
+    "engine": "baseline",
+    "source": "legacy",
+    "correct": 1322,
+    "wrong": 193,
+    "missed": 85,
+    "matrix": {
+      "split_step": {
+        "split_step": 241,
+        "lunge": 0,
+        "chasse": 0,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 79
+      },
+      "lunge": {
+        "split_step": 0,
+        "lunge": 292,
+        "chasse": 28,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "chasse": {
+        "split_step": 33,
+        "lunge": 5,
+        "chasse": 276,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 6
+      },
+      "crossover": {
+        "split_step": 4,
+        "lunge": 23,
+        "chasse": 31,
+        "crossover": 262,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "jump_scissor": {
+        "split_step": 0,
+        "lunge": 2,
+        "chasse": 0,
+        "crossover": 67,
+        "jump_scissor": 251,
+        "missing": 0
+      }
+    }
+  },
+  {
+    "file": "motion-revised-holdout",
+    "dataSha256": "a513964282a26efa87efdb8a734e70a7b9135f0fb9a2410d60cac5d61329bca7",
+    "engine": "baseline",
+    "source": "fresh",
+    "correct": 1428,
+    "wrong": 87,
+    "missed": 85,
+    "matrix": {
+      "split_step": {
+        "split_step": 236,
+        "lunge": 0,
+        "chasse": 5,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 79
+      },
+      "lunge": {
+        "split_step": 22,
+        "lunge": 276,
+        "chasse": 22,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "chasse": {
+        "split_step": 15,
+        "lunge": 1,
+        "chasse": 296,
+        "crossover": 2,
+        "jump_scissor": 0,
+        "missing": 6
+      },
+      "crossover": {
+        "split_step": 0,
+        "lunge": 0,
+        "chasse": 9,
+        "crossover": 311,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "jump_scissor": {
+        "split_step": 0,
+        "lunge": 0,
+        "chasse": 0,
+        "crossover": 11,
+        "jump_scissor": 309,
+        "missing": 0
+      }
+    }
+  },
+  {
+    "file": "motion-revised-holdout",
+    "dataSha256": "a513964282a26efa87efdb8a734e70a7b9135f0fb9a2410d60cac5d61329bca7",
+    "engine": "desktop",
+    "source": "physics",
+    "correct": 1592,
+    "wrong": 1,
+    "missed": 7,
+    "matrix": {
+      "split_step": {
+        "split_step": 313,
+        "lunge": 0,
+        "chasse": 0,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 7
+      },
+      "lunge": {
+        "split_step": 0,
+        "lunge": 319,
+        "chasse": 1,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "chasse": {
+        "split_step": 0,
+        "lunge": 0,
+        "chasse": 320,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "crossover": {
+        "split_step": 0,
+        "lunge": 0,
+        "chasse": 0,
+        "crossover": 320,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "jump_scissor": {
+        "split_step": 0,
+        "lunge": 0,
+        "chasse": 0,
+        "crossover": 0,
+        "jump_scissor": 320,
+        "missing": 0
+      }
+    }
+  },
+  {
+    "file": "motion-revised-holdout",
+    "dataSha256": "a513964282a26efa87efdb8a734e70a7b9135f0fb9a2410d60cac5d61329bca7",
+    "engine": "desktop",
+    "source": "legacy",
+    "correct": 1183,
+    "wrong": 410,
+    "missed": 7,
+    "matrix": {
+      "split_step": {
+        "split_step": 313,
+        "lunge": 0,
+        "chasse": 0,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 7
+      },
+      "lunge": {
+        "split_step": 19,
+        "lunge": 69,
+        "chasse": 229,
+        "crossover": 0,
+        "jump_scissor": 3,
+        "missing": 0
+      },
+      "chasse": {
+        "split_step": 42,
+        "lunge": 2,
+        "chasse": 276,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "crossover": {
+        "split_step": 4,
+        "lunge": 0,
+        "chasse": 50,
+        "crossover": 266,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "jump_scissor": {
+        "split_step": 0,
+        "lunge": 0,
+        "chasse": 0,
+        "crossover": 61,
+        "jump_scissor": 259,
+        "missing": 0
+      }
+    }
+  },
+  {
+    "file": "motion-revised-holdout",
+    "dataSha256": "a513964282a26efa87efdb8a734e70a7b9135f0fb9a2410d60cac5d61329bca7",
+    "engine": "desktop",
+    "source": "fresh",
+    "correct": 1543,
+    "wrong": 50,
+    "missed": 7,
+    "matrix": {
+      "split_step": {
+        "split_step": 307,
+        "lunge": 0,
+        "chasse": 6,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 7
+      },
+      "lunge": {
+        "split_step": 1,
+        "lunge": 317,
+        "chasse": 2,
+        "crossover": 0,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "chasse": {
+        "split_step": 24,
+        "lunge": 1,
+        "chasse": 294,
+        "crossover": 1,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "crossover": {
+        "split_step": 0,
+        "lunge": 0,
+        "chasse": 3,
+        "crossover": 317,
+        "jump_scissor": 0,
+        "missing": 0
+      },
+      "jump_scissor": {
+        "split_step": 0,
+        "lunge": 0,
+        "chasse": 0,
+        "crossover": 12,
+        "jump_scissor": 308,
+        "missing": 0
+      }
+    }
+  }
+]

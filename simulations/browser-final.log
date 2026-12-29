@@ -1,0 +1,57 @@
+### Result
+"dataset downloaded"
+### Ran Playwright code
+```js
+// Run code from check-final-export.js
+```
+### Events
+- Downloading file badminton_labeled_dataset.json ...
+- Downloaded file badminton_labeled_dataset.json to ".playwright-cli\badminton-labeled-dataset-1.json"
+### Result
+{"name":"final-model.json","mode":"custom_ml","summary":"custom_ml","events":9,"sources":["custom_ml"],"models":1,"labels":50}
+### Ran Playwright code
+```js
+// Run code from check-final-ui.js
+```
+### Result
+"refreshed"
+### Ran Playwright code
+```js
+// Run code from check-final-save.js
+```
+### Result
+{"restored":true,"models":1,"labels":50,"sessions":[{"name":"final-model.json","mode":"custom_ml","summary":"custom_ml","events":9,"sources":["custom_ml"],"offline":"offline_heuristic"},{"mode":"physics","summary":"physics","events":9,"sources":["physics"],"offline":null},{"name":"final-model.json","mode":"custom_ml","summary":"custom_ml","events":9,"sources":["custom_ml"],"offline":null}]}
+### Ran Playwright code
+```js
+// Run code from check-final-reload.js
+```
+### Result
+{"guarded":true,"tags":[{"source":"usb","code":"P01","t":2940,"session":"sess_1798288367100_xyfugne8"},{"source":"simulator","code":"simulator","t":1280,"session":"sess_1798288367328_c9cwooep"}],"recorded":3,"matched":true,"storedReports":2}
+### Ran Playwright code
+```js
+// Run code from check-usb.js
+```
+### Result
+{"mode":"physics","summary":"physics","source":"simulator","events":["physics","physics","physics","physics"],"validModels":1}
+### Ran Playwright code
+```js
+// Run code from check-final-recording.js
+```
+### Result
+"dataset downloaded"
+### Ran Playwright code
+```js
+// Run code from check-version-export.js
+```
+### Events
+- Downloading file badminton_labeled_dataset.json ...
+- Downloaded file badminton_labeled_dataset.json to ".playwright-cli\badminton-labeled-dataset-2.json"
+### Result
+{"number":50,"warning":"legacy only","mixed":51}
+### Ran Playwright code
+```js
+// Run code from check-versions.js
+```
+### Events
+- Downloading file badminton_labeled_dataset_v2.json ...
+- Downloaded file badminton_labeled_dataset_v2.json to ".playwright-cli\badminton-labeled-dataset-v2.json"

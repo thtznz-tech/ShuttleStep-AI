@@ -1,0 +1,45 @@
+0 balanced_six_point right 1086 10 split_step lunge chasse split_step crossover jump_scissor split_step lunge chasse crossover
+1 balanced_six_point left 1086 10 split_step lunge chasse split_step crossover jump_scissor split_step lunge chasse crossover
+2 lunge_ankle_risk right 1021 9 split_step lunge chasse split_step lunge crossover split_step lunge jump_scissor
+3 lunge_ankle_risk left 1021 9 split_step lunge chasse split_step lunge crossover split_step lunge jump_scissor
+4 fatigue_decay right 1206 10 split_step lunge chasse split_step crossover split_step lunge chasse split_step jump_scissor
+5 fatigue_decay left 1206 10 split_step lunge chasse split_step crossover split_step lunge chasse split_step jump_scissor
+6 split_step right 786 6 split_step split_step split_step split_step split_step split_step
+7 split_step left 786 6 split_step split_step split_step split_step split_step split_step
+8 lunge right 786 6 lunge lunge lunge lunge lunge lunge
+9 lunge left 786 6 lunge lunge lunge lunge lunge lunge
+10 chasse right 786 6 chasse chasse chasse chasse chasse chasse
+11 chasse left 786 6 chasse chasse chasse chasse chasse chasse
+12 crossover right 786 6 crossover crossover crossover crossover crossover crossover
+13 crossover left 786 6 crossover crossover crossover crossover crossover crossover
+14 jump_scissor right 786 6 jump_scissor jump_scissor jump_scissor jump_scissor jump_scissor jump_scissor
+15 jump_scissor left 786 6 jump_scissor jump_scissor jump_scissor jump_scissor jump_scissor jump_scissor
+rows 30 unique 30
+cycle accepted true 0
+mode custom_ml physics
+split_step [
+  'split_step',
+  'split_step',
+  'split_step',
+  'split_step',
+  'split_step',
+  'split_step'
+]
+lunge [ 'lunge', 'lunge', 'lunge', 'lunge', 'lunge', 'lunge' ]
+chasse [ 'chasse', 'chasse', 'chasse', 'chasse', 'chasse', 'chasse' ]
+crossover [
+  'crossover',
+  'crossover',
+  'crossover',
+  'crossover',
+  'crossover',
+  'crossover'
+]
+jump_scissor [
+  'jump_scissor',
+  'jump_scissor',
+  'jump_scissor',
+  'jump_scissor',
+  'jump_scissor',
+  'jump_scissor'
+]

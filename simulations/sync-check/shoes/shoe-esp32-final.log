@@ -1,0 +1,94 @@
+Processing esp32dev (board: esp32dev; platform: espressif32; framework: arduino)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/espressif32/esp32dev.html
+PLATFORM: Espressif 32 (6.10.0) > Espressif ESP32 Dev Module
+HARDWARE: ESP32 240MHz, 320KB RAM, 4MB Flash
+DEBUG: Current (cmsis-dap) External (cmsis-dap, esp-bridge, esp-prog, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa)
+PACKAGES:
+ - framework-arduinoespressif32 @ 3.20017.241212+sha.dcc1105b
+ - tool-esptoolpy @ 1.40501.0 (4.5.1)
+ - toolchain-xtensa-esp32 @ 8.4.0+2021r2-patch5
+Converting foot_node.ino
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 33 compatible libraries
+Scanning dependencies...
+Dependency Graph
+|-- WiFi @ 2.0.0
+|-- Wire @ 2.0.0
+Building in release mode
+Compiling .pio\build\esp32dev\src\foot_node.ino.cpp.o
+Building .pio\build\esp32dev\bootloader.bin
+Generating partitions .pio\build\esp32dev\partitions.bin
+Compiling .pio\build\esp32dev\lib2f3\WiFi\WiFi.cpp.o
+Compiling .pio\build\esp32dev\lib2f3\WiFi\WiFiAP.cpp.o
+esptool.py v4.5.1
+Creating esp32 image...
+Merged 1 ELF section
+Successfully created esp32 image.
+Compiling .pio\build\esp32dev\lib2f3\WiFi\WiFiClient.cpp.o
+Compiling .pio\build\esp32dev\lib2f3\WiFi\WiFiGeneric.cpp.o
+Compiling .pio\build\esp32dev\lib2f3\WiFi\WiFiMulti.cpp.o
+<HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFi.cpp:101:15: fatal error: opening dependency file .pio/build/esp32dev/lib2f3/WiFi/WiFi.cpp.d: No such file or directory
+ WiFiClass WiFi;
+               ^
+compilation terminated.
+*** [.pio\build\esp32dev\lib2f3\WiFi\WiFi.cpp.o] Error 1
+<HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiAP.cpp:417:1: fatal error: opening dependency file .pio/build/esp32dev/lib2f3/WiFi/WiFiAP.cpp.d: No such file or directory
+ }
+ ^
+compilation terminated.
+*** [.pio\build\esp32dev\lib2f3\WiFi\WiFiAP.cpp.o] Error 1
+<HOME>/Desktop/ShuttleStep-AI/firmware/foot_node/foot_node.ino:571:1: fatal error: opening dependency file .pio/build/esp32dev/src/foot_node.ino.cpp.d: No such file or directory
+ }
+ ^
+compilation terminated.
+*** [.pio\build\esp32dev\src\foot_node.ino.cpp.o] Error 1
+<HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiMulti.cpp:204:1: fatal error: opening dependency file .pio/build/esp32dev/lib2f3/WiFi/WiFiMulti.cpp.d: No such file or directory
+ }
+ ^
+compilation terminated.
+*** [.pio\build\esp32dev\lib2f3\WiFi\WiFiMulti.cpp.o] Error 1
+<HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiClient.cpp:618:1: fatal error: opening dependency file .pio/build/esp32dev/lib2f3/WiFi/WiFiClient.cpp.d: No such file or directory
+ }
+ ^
+compilation terminated.
+*** [.pio\build\esp32dev\lib2f3\WiFi\WiFiClient.cpp.o] Error 1
+<HOME>/AppData/Local/Temp/ss-firmware-ss7p9gub/packages/framework-arduinoespressif32/libraries/WiFi/src/WiFiGeneric.cpp:1630:1: fatal error: opening dependency file .pio/build/esp32dev/lib2f3/WiFi/WiFiGeneric.cpp.d: No such file or directory
+ }
+ ^
+compilation terminated.
+*** [.pio\build\esp32dev\lib2f3\WiFi\WiFiGeneric.cpp.o] Error 1
+FileNotFoundError: [Errno 2] No such file or directory: '<HOME>\\Desktop\\ShuttleStep-AI-review\\sync-check\\shoes\\.pio\\build\\esp32dev\\.sconsign311.tmp':
+  File "<HOME>\AppData\Local\Temp\ss-firmware-ss7p9gub\packages\tool-scons\scons-local-4.8.1\SCons\Script\Main.py", line 1508:
+    _exec_main(parser, values)
+  File "<HOME>\AppData\Local\Temp\ss-firmware-ss7p9gub\packages\tool-scons\scons-local-4.8.1\SCons\Script\Main.py", line 1462:
+    _main(parser)
+  File "<HOME>\AppData\Local\Temp\ss-firmware-ss7p9gub\packages\tool-scons\scons-local-4.8.1\SCons\Script\Main.py", line 1201:
+    nodes = _build_targets(fs, options, targets, target_top)
+  File "<HOME>\AppData\Local\Temp\ss-firmware-ss7p9gub\packages\tool-scons\scons-local-4.8.1\SCons\Script\Main.py", line 1396:
+    jobs.run(postfunc = jobs_postfunc)
+  File "<HOME>\AppData\Local\Temp\ss-firmware-ss7p9gub\packages\tool-scons\scons-local-4.8.1\SCons\Taskmaster\Job.py", line 114:
+    postfunc()
+  File "<HOME>\AppData\Local\Temp\ss-firmware-ss7p9gub\packages\tool-scons\scons-local-4.8.1\SCons\Script\Main.py", line 1393:
+    SCons.SConsign.write()
+  File "<HOME>\AppData\Local\Temp\ss-firmware-ss7p9gub\packages\tool-scons\scons-local-4.8.1\SCons\SConsign.py", line 131:
+    syncmethod()
+  File "<HOME>\AppData\Local\Temp\ss-firmware-ss7p9gub\packages\tool-scons\scons-local-4.8.1\SCons\dblite.py", line 195:
+    with self._open(self._tmp_name, "wb", opener=self.opener) as f:
+  File "<HOME>\AppData\Local\Temp\ss-firmware-ss7p9gub\packages\tool-scons\scons-local-4.8.1\SCons\dblite.py", line 177:
+    return os.open(path, flags, mode=self._mode)
+Exception ignored in: <function _Dblite.__del__ at 0x0000025F9A424220>
+Traceback (most recent call last):
+  File "<HOME>\AppData\Local\Temp\ss-firmware-ss7p9gub\packages\tool-scons\scons-local-4.8.1\SCons\dblite.py", line 184, in __del__
+  File "<HOME>\AppData\Local\Temp\ss-firmware-ss7p9gub\packages\tool-scons\scons-local-4.8.1\SCons\dblite.py", line 181, in close
+  File "<HOME>\AppData\Local\Temp\ss-firmware-ss7p9gub\packages\tool-scons\scons-local-4.8.1\SCons\dblite.py", line 195, in sync
+  File "<HOME>\AppData\Local\Temp\ss-firmware-ss7p9gub\packages\tool-scons\scons-local-4.8.1\SCons\dblite.py", line 177, in opener
+FileNotFoundError: [Errno 2] No such file or directory: '<HOME>\\Desktop\\ShuttleStep-AI-review\\sync-check\\shoes\\.pio\\build\\esp32dev\\.sconsign311.tmp'
+========================= [FAILED] Took 13.50 seconds =========================
+
+Environment    Status    Duration
+-------------  --------  ------------
+esp32dev       FAILED    00:00:13.497
+==================== 1 failed, 0 succeeded in 00:00:13.497 ====================

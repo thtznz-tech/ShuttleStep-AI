@@ -1,0 +1,24 @@
+### Result
+{"name":"browser-model.json","mode":"custom_ml","summary":"custom_ml","events":9,"sources":["custom_ml"],"models":1,"labels":50}
+### Ran Playwright code
+```js
+// Run code from check-quick-ui.js
+```
+### Result
+{"restored":false,"models":1,"labels":50,"sessions":[{"name":"browser-model.json","mode":"custom_ml","summary":"custom_ml","events":9,"sources":["custom_ml"],"offline":null},{"mode":"physics","summary":"physics","events":9,"sources":["physics"],"offline":null},{"name":"browser-model.json","mode":"custom_ml","summary":"custom_ml","events":9,"sources":["custom_ml"],"offline":null}]}
+### Ran Playwright code
+```js
+// Run code from check-reload.js
+```
+### Result
+{"guarded":true,"tags":[{"source":"usb","code":"P01","t":2940,"session":"sess_1798266794402_k5ohtm1d"},{"source":"simulator","code":"simulator","t":1280,"session":"sess_1798266794595_u2c4gfpw"}],"recorded":3,"matched":true,"storedReports":0}
+### Ran Playwright code
+```js
+// Run code from check-usb.js
+```
+### Result
+{"mode":"custom_ml","summary":"custom_ml","source":"simulator","events":["physics","physics","custom_ml","custom_ml"],"validModels":1}
+### Ran Playwright code
+```js
+// Run code from check-recording.js
+```

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import {
-  ANKLE_IMPACT_LOAD_MIN_G,
+  isLoadedSample,
   ANKLE_INVERSION_DANGER_DEG,
   ANKLE_INVERSION_WARN_DEG,
   computeEffectiveInversionDeg,
@@ -66,7 +66,7 @@ function updateShoeVisualState(
   // Ankle sprain alert triggers ONLY under genuine ground-impact loading (>= 2.35g) with lateral inversion >= 22 deg.
   // Sitting in a chair, lifting/tilting an unloaded shoe in mid-air, or trailing-foot medial drag stays calm ("none").
   let alert: ShoeInversionAlert = "none";
-  if (!sample.isStationary && recentImpactG >= ANKLE_IMPACT_LOAD_MIN_G) {
+  if (isLoadedSample(sample)) {
     if (effInversionDeg >= ANKLE_INVERSION_DANGER_DEG) {
       alert = "danger";
     } else if (effInversionDeg >= ANKLE_INVERSION_WARN_DEG) {

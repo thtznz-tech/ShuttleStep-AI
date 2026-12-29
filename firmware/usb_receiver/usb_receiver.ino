@@ -1,12 +1,14 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_now.h>
+#include <esp_timer.h>
 #include <esp_wifi.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "board_config.h"
 #include "protocol.h"
+#include "packet_stats.h"
 
 static constexpr uint8_t RX_QUEUE_SIZE = 32;  // Power of 2
 static constexpr uint8_t RX_QUEUE_MASK = RX_QUEUE_SIZE - 1;
@@ -17,7 +19,11 @@ static const uint8_t kBroadcastMac[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
 
 // Ring buffer between ESP-NOW recv callback and loop()
 static portMUX_TYPE gRxMux = portMUX_INITIALIZER_UNLOCKED;
-static FootBatchPacket gRxQueue[RX_QUEUE_SIZE];
+struct ReceivedBatch {
+  FootBatchPacket packet;
+  uint32_t receivedMs;
+};
+static ReceivedBatch gRxQueue[RX_QUEUE_SIZE];
 static volatile uint8_t gRxHead = 0;
 static volatile uint8_t gRxTail = 0;
 static volatile uint32_t gQueueOverflows = 0;
@@ -27,18 +33,8 @@ static uint32_t gResetEpoch = 1;
 static uint32_t gLastSyncMs = 0;
 static uint32_t gLastStatusMs = 0;
 
-// Per-foot packet statistics
-struct FootStats {
-  bool hasSeq;
-  uint16_t lastSeq;
-  uint32_t sampleCountWindow;
-  uint32_t packetLossTotal;
-};
-
-static FootStats gStats[2] = {
-  { false, 0, 0, 0 },
-  { false, 0, 0, 0 }
-};
+static FootStats gStats[2];
+static PacketAgeWindow gPacketAges[2];
 
 // Receiver MAC cached string
 static char gRxMacStr[18] = "00:00:00:00:00:00";
@@ -108,18 +104,14 @@ static void broadcastSyncBeacon(uint8_t cmdFlags, bool incrementEpoch) {
   beacon.type = PACKET_TYPE_SYNC;
   beacon.cmdFlags = cmdFlags;
   beacon.resetEpoch = gResetEpoch;
-  beacon.receiverUs = (uint64_t)micros();
+  beacon.receiverUs = (uint64_t)esp_timer_get_time();
 
   esp_now_send(kBroadcastMac, (const uint8_t*)&beacon, sizeof(beacon));
 }
 
-#if ESP_ARDUINO_VERSION_MAJOR >= 3
-static void onEspNowRecv(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
-  (void)info;
-#else
-static void onEspNowRecv(const uint8_t* macAddr, const uint8_t* data, int len) {
-  (void)macAddr;
-#endif
+static void handleFootPacket(const uint8_t* data, int len) {
+  // Capture RF receipt before queueing. USB scheduling delays must not enter age.
+  const uint32_t receivedMs = (uint32_t)(esp_timer_get_time() / 1000);
   if (len != (int)sizeof(FootBatchPacket) || data == nullptr) {
     return;
   }
@@ -138,7 +130,7 @@ static void onEspNowRecv(const uint8_t* macAddr, const uint8_t* data, int len) {
   if (nextHead == gRxTail) {
     gQueueOverflows++;
   } else {
-    gRxQueue[gRxHead] = pkt;
+    gRxQueue[gRxHead] = {pkt, receivedMs};
     gRxHead = nextHead;
   }
   portEXIT_CRITICAL(&gRxMux);
@@ -160,7 +152,15 @@ static bool initEspNow() {
     return false;
   }
 
-  esp_now_register_recv_cb(onEspNowRecv);
+  // Keep the version-dependent callback out of Arduino's generated prototypes.
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  using Sender = esp_now_recv_info_t;
+#else
+  using Sender = uint8_t;
+#endif
+  esp_now_register_recv_cb([](const Sender*, const uint8_t* data, int len) {
+    handleFootPacket(data, len);
+  });
 
   esp_now_peer_info_t peerInfo;
   memset(&peerInfo, 0, sizeof(peerInfo));
@@ -205,12 +205,12 @@ static void emitBatchLine(const FootBatchPacket& pkt) {
 
 static void processRxQueue() {
   while (true) {
-    FootBatchPacket pkt;
+    ReceivedBatch received;
     bool hasPkt = false;
 
     portENTER_CRITICAL(&gRxMux);
     if (gRxTail != gRxHead) {
-      pkt = gRxQueue[gRxTail];
+      received = gRxQueue[gRxTail];
       gRxTail = (uint8_t)((gRxTail + 1) & RX_QUEUE_MASK);
       hasPkt = true;
     }
@@ -220,17 +220,11 @@ static void processRxQueue() {
       break;
     }
 
-    FootStats& st = gStats[pkt.footSide];
-    if (st.hasSeq) {
-      uint16_t diff = (uint16_t)(pkt.seq - st.lastSeq);
-      if (diff > 1 && diff < 32768) {
-        st.packetLossTotal += (uint32_t)(diff - 1);
-      }
+    const FootBatchPacket& pkt = received.packet;
+    if (gStats[pkt.footSide].observe(pkt.seq, pkt.sampleCount, millis())) {
+      gPacketAges[pkt.footSide].observe(received.receivedMs, pkt.firstTimestampMs,
+                                       pkt.dtMs, pkt.sampleCount);
     }
-    st.hasSeq = true;
-    st.lastSeq = pkt.seq;
-    st.sampleCountWindow += pkt.sampleCount;
-
     emitBatchLine(pkt);
     triggerLedBlink(10);
   }
@@ -292,18 +286,22 @@ static void pollSerialCommands() {
 
 static void emitStatusLine(uint32_t nowMs) {
   char line[128];
+  for (FootStats& stats : gStats) stats.expire(nowMs);
   uint32_t leftHz = gStats[0].sampleCountWindow;
   uint32_t rightHz = gStats[1].sampleCountWindow;
   gStats[0].sampleCountWindow = 0;
   gStats[1].sampleCountWindow = 0;
 
-  snprintf(line, sizeof(line), "S,%lu,%lu,%lu,%lu,%lu,%s",
+  char leftAge[12], rightAge[12];
+  gPacketAges[0].finish(leftAge);
+  gPacketAges[1].finish(rightAge);
+  snprintf(line, sizeof(line), "S,%lu,%lu,%lu,%lu,%lu,%s,%s,%s",
            (unsigned long)nowMs,
            (unsigned long)leftHz,
            (unsigned long)rightHz,
            (unsigned long)gStats[0].packetLossTotal,
            (unsigned long)gStats[1].packetLossTotal,
-           gRxMacStr);
+           gRxMacStr, leftAge, rightAge);
   emitLineWithChecksum(line);
 }
 

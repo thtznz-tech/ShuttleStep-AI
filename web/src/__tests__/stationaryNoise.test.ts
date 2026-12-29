@@ -113,7 +113,7 @@ describe("stationary drift, ±2g (8.0g) scale reset, I2C spikes & single-foot be
     expect(stepCount).toBe(0);
   });
 
-  it("reports splitStepDeltaMs = 0 (not 45000ms) when bench-testing a single connected ESP32 foot node", () => {
+  it("preserves single-shoe events without inventing a bilateral time or class", () => {
     const aligner = new DualFootStreamAligner();
     const ahrs = new MadgwickAHRS(0.12);
     const cal = createDefaultCalibration();
@@ -145,7 +145,11 @@ describe("stationary drift, ±2g (8.0g) scale reset, I2C spikes & single-foot be
     }
 
     expect(events.length).toBe(1);
-    expect(events[0].splitStepDeltaMs).toBe(0);
+    expect(events[0].splitStepDeltaMs).toBeNull();
+    expect(events[0].footworkClass).toBeNull();
+    expect(events[0].leftPeakG).toBeNull();
+    expect(events[0].rightPeakG).toBeGreaterThan(2);
+    expect(events[0].bilateralAvailable).toBe(false);
   });
 
   it("suppresses 20Hz RF-rippled 8g streams, 4-sample I2C rail bursts, and vigorous 3.3g seated leg bouncing (抖腳) with 0 false steps", () => {

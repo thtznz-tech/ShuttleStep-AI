@@ -4,6 +4,8 @@ import type {
   FootSide,
   ImuSample,
   ScaleRangeStatus,
+  ReceiverStatus,
+  TimingQuality,
 } from "@/types/badminton";
 
 // Shared protocol constants — verified against firmware/foot_node/protocol.h
@@ -27,12 +29,32 @@ export interface ParsedBatchLine {
 
 export interface ParsedStatusLine {
   kind: "status";
+  leftAgeMs: number | null;
+  rightAgeMs: number | null;
   uptimeMs: number;
   leftHz: number;
   rightHz: number;
   leftLoss: number;
   rightLoss: number;
   rxMac: string;
+}
+
+// Receiver-measured low-percentile age at arrival, not browser latency.
+// These conservative limits gate timing feedback only. Never shift shoe clocks
+// based on which foot landed first, and never treat missing telemetry as zero.
+export function receiverTimingQuality(status: ReceiverStatus | null, nowMs: number): TimingQuality {
+  if (!status || nowMs < status.lastUpdatedAt || nowMs - status.lastUpdatedAt > 2500 ||
+      status.leftAgeMs == null || status.rightAgeMs == null ||
+      !Number.isFinite(status.leftAgeMs) || !Number.isFinite(status.rightAgeMs) ||
+      status.leftHz <= 0 || status.rightHz <= 0) return "unknown";
+  const { leftAgeMs: a, rightAgeMs: b } = status;
+  return Math.min(a, b) < -10 || Math.max(a, b) > 75 || Math.abs(a - b) > 15 ? "suspect" : "ok";
+}
+
+function parseAge(value?: string): number | null {
+  if (!value || !/^-?\d+$/.test(value)) return null;
+  const age = Number(value);
+  return age >= -2147483648 && age <= 2147483647 ? age : null;
 }
 
 export interface ParsedPongLine {
@@ -113,7 +135,8 @@ export function parseSerialLine(rawLine: string): ParsedSerialLine {
     ) {
       return { kind: "invalid", reason: "status_bad_number", raw: rawLine };
     }
-    return { kind: "status", uptimeMs, leftHz, rightHz, leftLoss, rightLoss, rxMac };
+    return { kind: "status", uptimeMs, leftHz, rightHz, leftLoss, rightLoss, rxMac,
+      leftAgeMs: parseAge(parts[7]), rightAgeMs: parseAge(parts[8]) };
   }
 
   if (tag === "B") {
@@ -660,78 +683,129 @@ export interface StreamHealth {
   singleFootWarning: "none" | "left_missing" | "right_missing" | "both_missing";
 }
 
-export class DualFootStreamAligner {
-  private lastLeftSeq: number | null = null;
-  private lastRightSeq: number | null = null;
-  private leftDropped = 0;
-  private rightDropped = 0;
-  private leftLastTMs: number | null = null;
-  private rightLastTMs: number | null = null;
-  private leftBuffer: ImuSample[] = [];
-  private rightBuffer: ImuSample[] = [];
-  private leftConditioner = new FootSignalConditioner("left");
-  private rightConditioner = new FootSignalConditioner("right");
+// Three 50 ms packets allow a 120 ms late batch to arrive before a gap is final.
+const REORDER_MS = 3 * SAMPLES_PER_BATCH * SAMPLE_INTERVAL_MS;
+const BATCH_SPAN_MS = (SAMPLES_PER_BATCH - 1) * SAMPLE_INTERVAL_MS;
+const TIMESTAMP_WRAP_MS = 2 ** 32;
+
+class FootQueue {
+  readonly conditioner: FootSignalConditioner;
+  readonly pending: ParsedBatchLine[] = [];
+  latestTMs: number | null = null;
+  committedThrough = -Infinity;
+  lastSeq: number | null = null;
+  dropped = 0;
+
+  constructor(foot: FootSide) {
+    this.conditioner = new FootSignalConditioner(foot);
+  }
 
   reset(): void {
-    this.lastLeftSeq = null;
-    this.lastRightSeq = null;
-    this.leftDropped = 0;
-    this.rightDropped = 0;
-    this.leftLastTMs = null;
-    this.rightLastTMs = null;
-    this.leftBuffer = [];
-    this.rightBuffer = [];
-    this.leftConditioner.reset();
-    this.rightConditioner.reset();
+    this.pending.length = 0;
+    this.latestTMs = null;
+    this.committedThrough = -Infinity;
+    this.lastSeq = null;
+    this.dropped = 0;
+    this.conditioner.reset();
+  }
+
+  enqueue(batch: ParsedBatchLine): void {
+    if (
+      batch.firstTMs <= this.committedThrough ||
+      batch.seq === this.lastSeq ||
+      this.pending.some((b) => b.seq === batch.seq || b.firstTMs === batch.firstTMs)
+    ) return;
+
+    this.pending.push(batch);
+    this.pending.sort((a, b) => a.firstTMs - b.firstTMs);
+    this.latestTMs = Math.max(this.latestTMs ?? -Infinity, batch.samples[batch.samples.length - 1].tMs);
+  }
+
+  release(expiredThrough: number, ready: ImuSample[]): void {
+    while (this.pending.length > 0) {
+      const batch = this.pending[0];
+      const end = batch.samples[batch.samples.length - 1].tMs;
+      const diff = this.lastSeq === null ? null : (batch.seq - this.lastSeq) & 0xffff;
+      // Hold the first batch, too: an earlier sequence may still be in transit.
+      if (diff !== 1 && batch.firstTMs > expiredThrough) break;
+
+      this.pending.shift();
+      if (diff !== null && diff > 1 && diff < 0x8000) {
+        this.dropped += diff - 1;
+      }
+      this.lastSeq = batch.seq;
+      for (const sample of batch.samples) {
+        if (sample.tMs > this.committedThrough) ready.push(sample);
+      }
+      this.committedThrough = Math.max(this.committedThrough, end);
+    }
+  }
+}
+
+export class DualFootStreamAligner {
+  private readonly feet = { left: new FootQueue("left"), right: new FootQueue("right") };
+  private readonly ready: ImuSample[] = [];
+  private emittedThrough = -Infinity;
+
+  private get latestTMs(): number {
+    return Math.max(this.feet.left.latestTMs ?? -Infinity, this.feet.right.latestTMs ?? -Infinity);
+  }
+
+  reset(): void {
+    this.feet.left.reset();
+    this.feet.right.reset();
+    this.ready.length = 0;
+    this.emittedThrough = -Infinity;
   }
 
   getConditioner(foot: FootSide): FootSignalConditioner {
-    return foot === "left" ? this.leftConditioner : this.rightConditioner;
+    return this.feet[foot].conditioner;
   }
 
   pushBatch(batch: ParsedBatchLine): ImuSample[] {
-    const conditioner =
-      batch.foot === "left" ? this.leftConditioner : this.rightConditioner;
-    const conditionedSamples = batch.samples.map((s) => conditioner.process(s));
-
-    if (batch.foot === "left") {
-      if (this.lastLeftSeq !== null) {
-        const diff = (batch.seq - this.lastLeftSeq) & 0xffff;
-        if (diff > 1 && diff < 32768) {
-          this.leftDropped += diff - 1;
-        }
-      }
-      this.lastLeftSeq = batch.seq;
-      if (conditionedSamples.length > 0) {
-        this.leftLastTMs = conditionedSamples[conditionedSamples.length - 1].tMs;
-      }
-      this.leftBuffer.push(...conditionedSamples);
-    } else {
-      if (this.lastRightSeq !== null) {
-        const diff = (batch.seq - this.lastRightSeq) & 0xffff;
-        if (diff > 1 && diff < 32768) {
-          this.rightDropped += diff - 1;
-        }
-      }
-      this.lastRightSeq = batch.seq;
-      if (conditionedSamples.length > 0) {
-        this.rightLastTMs = conditionedSamples[conditionedSamples.length - 1].tMs;
-      }
-      this.rightBuffer.push(...conditionedSamples);
-    }
-
-    // Emit chronologically sorted samples bounded to avoid unbounded growth
-    const merged = [...conditionedSamples];
-    if (this.leftBuffer.length > 200) this.leftBuffer.splice(0, this.leftBuffer.length - 200);
-    if (this.rightBuffer.length > 200) this.rightBuffer.splice(0, this.rightBuffer.length - 200);
-    return merged.sort((a, b) => a.tMs - b.tMs);
+    if (!batch.samples.length) return [];
+    // Unwrap the two uint32 clocks onto the same timeline, including a late
+    // pre-wrap packet. Keep the original parsed packet intact for callers.
+    const latest = this.latestTMs;
+    const offset = Number.isFinite(latest)
+      ? Math.round((latest - batch.firstTMs) / TIMESTAMP_WRAP_MS) * TIMESTAMP_WRAP_MS
+      : 0;
+    const firstTMs = batch.firstTMs + offset;
+    if (firstTMs < this.emittedThrough) return [];
+    this.feet[batch.foot].enqueue(offset === 0 ? batch : {
+      ...batch,
+      firstTMs,
+      samples: batch.samples.map((s) => ({ ...s, tMs: s.tMs + offset })),
+    });
+    // Compare batch starts. Using the fifth sample as the clock would shave
+    // 40 ms off the deadline for the first sample in a late batch.
+    return this.drain(this.latestTMs - BATCH_SPAN_MS - REORDER_MS);
   }
 
-  getHealth(nowTMs: number, timeoutMs = 1500): StreamHealth {
-    const leftAlive =
-      this.leftLastTMs !== null && Math.abs(nowTMs - this.leftLastTMs) <= timeoutMs;
-    const rightAlive =
-      this.rightLastTMs !== null && Math.abs(nowTMs - this.rightLastTMs) <= timeoutMs;
+  /** Call before flushing the analyzer at the end of a recording. */
+  flush(): ImuSample[] {
+    return this.drain(Infinity);
+  }
+
+  private drain(expiredThrough: number): ImuSample[] {
+    const { left, right } = this.feet;
+    left.release(expiredThrough, this.ready);
+    right.release(expiredThrough, this.ready);
+    // Release matched data immediately. A silent foot can only hold the
+    // other foot until the reorder deadline, even during single-foot use.
+    const through = Math.max(expiredThrough, Math.min(left.committedThrough, right.committedThrough));
+    this.ready.sort((a, b) => a.tMs - b.tMs || (a.foot === b.foot ? 0 : a.foot === "left" ? -1 : 1));
+    let count = 0;
+    while (count < this.ready.length && this.ready[count].tMs <= through) count++;
+    const output = this.ready.splice(0, count);
+    if (output.length) this.emittedThrough = output[output.length - 1].tMs;
+    return output.map((s) => this.feet[s.foot].conditioner.process(s));
+  }
+
+  getHealth(nowTMs = this.latestTMs, timeoutMs = 1500): StreamHealth {
+    const { left, right } = this.feet;
+    const leftAlive = left.latestTMs !== null && Math.abs(nowTMs - left.latestTMs) <= timeoutMs;
+    const rightAlive = right.latestTMs !== null && Math.abs(nowTMs - right.latestTMs) <= timeoutMs;
 
     let singleFootWarning: StreamHealth["singleFootWarning"] = "none";
     if (!leftAlive && !rightAlive) singleFootWarning = "both_missing";
@@ -739,10 +813,10 @@ export class DualFootStreamAligner {
     else if (!rightAlive) singleFootWarning = "right_missing";
 
     return {
-      leftDropped: this.leftDropped,
-      rightDropped: this.rightDropped,
-      leftLastTMs: this.leftLastTMs,
-      rightLastTMs: this.rightLastTMs,
+      leftDropped: left.dropped,
+      rightDropped: right.dropped,
+      leftLastTMs: left.latestTMs,
+      rightLastTMs: right.latestTMs,
       singleFootWarning,
     };
   }

@@ -826,7 +826,7 @@ function runTrueFootworkRecallSuite(trialsPerClass = 180) {
       const calR = rightRaw.slice(0, 50);
       const cal = calibrateNeutralStance(calL, calR, createDefaultCalibration());
 
-      const detected: FootworkClass[] = [];
+      const detected: (FootworkClass | null)[] = [];
       for (let b = 0; b < Math.floor(leftRaw.length / 5); b++) {
         const dropL = b > 12 && rng.next() < packetLossRate;
         const dropR = b > 12 && rng.next() < packetLossRate;

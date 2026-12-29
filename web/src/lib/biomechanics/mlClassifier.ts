@@ -4,11 +4,47 @@ import {
   FOOTWORK_CLASSES,
   type CustomMLModel,
   type FootworkClass,
+  type TreeNode,
 } from "@/types/badminton";
 
 export type ModelValidationResult =
   | { ok: true; model: CustomMLModel }
   | { ok: false; error: string };
+
+// The original inference loop visits up to 64 nodes, including the leaf.
+const MAX_PATH_NODES = 64;
+
+function validLeaf(node: TreeNode): node is TreeNode & { v: number[] } {
+  const { l, r, v } = node;
+  if (l !== -1 || r !== -1 || !v || v.length !== FOOTWORK_CLASSES.length) return false;
+  let sum = 0;
+  for (const p of v) {
+    if (!Number.isFinite(p) || p < 0 || p > 1) return false;
+    sum += p;
+  }
+  return Math.abs(sum - 1) <= 1e-6;
+}
+
+function treeProblem(tree: TreeNode[]): string | null {
+  const visited = new Uint8Array(tree.length);
+
+  function visit(index: number, pathLength: number): string | null {
+    if (pathLength > MAX_PATH_NODES) return `路徑超過 ${MAX_PATH_NODES} 個節點。`;
+    const node = tree[index];
+    if (!node) return `子節點索引 ${index} 越界。`;
+    if (visited[index]) return `節點 ${index} 形成循環或被重複引用。`;
+    visited[index] = 1;
+    if (node.f === -1) {
+      return validLeaf(node) ? null : `葉節點 ${index} 的子節點索引或類別機率無效。`;
+    }
+    return visit(node.l, pathLength + 1) ?? visit(node.r, pathLength + 1);
+  }
+
+  const problem = visit(0, 1);
+  if (problem) return problem;
+  const unreachable = visited.indexOf(0);
+  return unreachable < 0 ? null : `無法從根節點抵達節點 ${unreachable}。`;
+}
 
 export function validateAndParseCustomModel(rawJson: string): ModelValidationResult {
   let parsed: unknown;
@@ -21,7 +57,11 @@ export function validateAndParseCustomModel(rawJson: string): ModelValidationRes
     };
   }
 
-  const result = CustomMLModelSchema.safeParse(parsed);
+  return validateCustomModel(parsed);
+}
+
+export function validateCustomModel(candidate: unknown): ModelValidationResult {
+  const result = CustomMLModelSchema.safeParse(candidate);
   if (!result.success) {
     return {
       ok: false,
@@ -51,33 +91,28 @@ export function validateAndParseCustomModel(rawJson: string): ModelValidationRes
     }
   }
 
-  // Basic tree bounds validation
-  for (let t = 0; t < model.trees.length; t++) {
-    const tree = model.trees[t];
-    for (let n = 0; n < tree.length; n++) {
-      const node = tree[n];
-      if (node.f === -1) {
-        if (!node.v || node.v.length !== FOOTWORK_CLASSES.length) {
-          return {
-            ok: false,
-            error: `第 ${t + 1} 棵決策樹的葉節點 ${n} 缺少類別機率向量。`,
-          };
-        }
-      } else if (
-        node.l < 0 ||
-        node.l >= tree.length ||
-        node.r < 0 ||
-        node.r >= tree.length
-      ) {
-        return {
-          ok: false,
-          error: `第 ${t + 1} 棵決策樹的節點 ${n} 子節點索引越界。`,
-        };
-      }
-    }
+  for (const [index, tree] of model.trees.entries()) {
+    const problem = treeProblem(tree);
+    if (problem) return { ok: false, error: `第 ${index + 1} 棵決策樹驗證失敗，${problem}` };
   }
 
   return { ok: true, model };
+}
+
+function predictTree(tree: TreeNode[], scaled: number[], treeNumber: number): number[] {
+  let index = 0;
+  for (let step = 0; step < MAX_PATH_NODES; step++) {
+    const node = tree[index];
+    if (!node) break;
+    if (node.f === -1) {
+      if (validLeaf(node)) return node.v;
+      break;
+    }
+    const value = scaled[node.f];
+    if (!Number.isFinite(value) || !Number.isFinite(node.t)) break;
+    index = value <= node.t ? node.l : node.r;
+  }
+  throw new Error(`第 ${treeNumber} 棵決策樹推論失敗，無法抵達有效的葉節點。`);
 }
 
 export function predictWithCustomModel(
@@ -92,23 +127,15 @@ export function predictWithCustomModel(
 
   const agg = new Array<number>(FOOTWORK_CLASSES.length).fill(0);
 
-  for (const tree of model.trees) {
-    let idx = 0;
-    let safety = 0;
-    while (idx >= 0 && idx < tree.length && safety < 64) {
-      safety++;
-      const node = tree[idx];
-      if (node.f === -1 && node.v) {
-        for (let c = 0; c < FOOTWORK_CLASSES.length; c++) {
-          agg[c] += node.v[c];
-        }
-        break;
-      }
-      idx = scaled[node.f] <= node.t ? node.l : node.r;
+  if (!model.trees.length) throw new Error("模型缺少決策樹。");
+  for (const [index, tree] of model.trees.entries()) {
+    const vote = predictTree(tree, scaled, index + 1);
+    for (let c = 0; c < FOOTWORK_CLASSES.length; c++) {
+      agg[c] += vote[c];
     }
   }
 
-  const total = agg.reduce((acc, v) => acc + v, 0) || 1;
+  const total = agg.reduce((acc, v) => acc + v, 0);
   const probabilities = agg.map((v) => v / total);
 
   let bestIdx = 0;

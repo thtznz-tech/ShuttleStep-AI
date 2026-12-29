@@ -13,7 +13,8 @@ export const COACH_SYSTEM_INSTRUCTION = `你是一位資深的國際羽球體能
 2. 每個優點、缺點、傷病風險與時間軸點評都必須「引用輸入中的精確量化數據」（例如啟動時差 Δt ms、煞車峰值 g、腳踝翻轉角 °、腳跟俯仰角 °、不對稱率 %、前後半段疲勞衰退幅度），嚴禁憑空編造未出現的數字。
 3. 提醒羽球生物力學關鍵閾值：啟動步 Δt > 38 ms 屬不同步偏慢；負重落地有效腳踝內翻角 >= ${ANKLE_INVERSION_WARN_DEG}° 為內翻扭傷警戒區（已排除空中擺腿與後腳內側拖地外翻）；弓箭步峰值 >= 8.2g 或腳跟俯仰 >= 24° 表示煞車過硬。
 4. 修正課表需具體可執行（含組數／次數與清楚的動作口訣 Cue）。
-5. 僅輸出符合 JSON Schema 的純 JSON 物件。`;
+5. null 表示資料不足，不能當成零或自行補值。若啟動時差為 null，省略 radarScores.splitSync，沿用輸入的四項評分與總分，不評論同步表現。衰退率為 null 時不要比較前後段啟動同步。前次或本次時差為 null 時不要比較兩場啟動同步。
+6. 僅輸出符合 JSON Schema 的純 JSON 物件。`;
 
 export function buildCoachUserInput(req: CoachAnalysisRequest): string {
   const { summary, previousSummary, mediaContext, sessionTitle } = req;
@@ -70,7 +71,6 @@ export const COACH_REPORT_JSON_SCHEMA: Record<string, unknown> = {
         bilateralSymmetry: { type: "number" },
       },
       required: [
-        "splitSync",
         "impactAbsorption",
         "ankleStability",
         "cadenceRhythm",
@@ -152,12 +152,22 @@ function stripJsonFence(text: string): string {
 
 export function parseGeminiCoachResponse(
   outputText: string,
-  model: string
+  model: string,
+  summary?: CoachAnalysisRequest["summary"]
 ): CoachReport {
   const cleaned = stripJsonFence(outputText);
   const parsed = JSON.parse(cleaned) as Record<string, unknown>;
+  // Online output may omit this score. Keep the local measurement available.
+  if (summary && parsed.radarScores && typeof parsed.radarScores === "object" &&
+      !Array.isArray(parsed.radarScores) && !("splitSync" in parsed.radarScores)) {
+    parsed.radarScores = { ...parsed.radarScores, splitSync: summary.radar.splitSync };
+  }
   const validated = CoachReportSchema.parse({
     ...parsed,
+    // Never let generated scores reinstate an unassessed synchronization axis.
+    ...(summary?.avgSplitStepDeltaMs === null
+      ? { overallScore: summary.overallScore, radarScores: { ...summary.radar, splitSync: null } }
+      : {}),
     source: "gemini",
     model,
     generatedAt: new Date().toISOString(),

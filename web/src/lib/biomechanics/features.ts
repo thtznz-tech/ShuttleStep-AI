@@ -1,5 +1,5 @@
 import type { CalibratedSample, FootSide, Handedness } from "@/types/badminton";
-import { FEATURE_NAMES, computeEffectiveInversionDeg } from "@/types/badminton";
+import { FEATURE_NAMES, computeEffectiveInversionDeg, isLoadedSample } from "@/types/badminton";
 
 export interface EventWindowMetrics {
   leftPeakG: number;
@@ -26,6 +26,28 @@ export interface EventWindowMetrics {
   domSwingGyroRmsDps: number;
   nonDomSwingGyroRmsDps: number;
   domIsLeading: number;
+}
+
+// Each reading covers at most one 100 Hz period. Missing packets never
+// extend a low-g interval. Count the longest single shared phase, not two hops.
+export function sharedLowGMs(left: CalibratedSample[], right: CalibratedSample[]): number {
+  let i = 0, j = 0, duration = 0, longest = 0, previousEnd = -Infinity;
+  const low = (s: CalibratedSample) => s.accMagG < 0.72 && !s.busFault && !s.scaleBlanking;
+  while (i < left.length && j < right.length) {
+    const a = left[i], b = right[j];
+    const endA = Math.min(a.tMs + 10, left[i + 1]?.tMs ?? Infinity);
+    const endB = Math.min(b.tMs + 10, right[j + 1]?.tMs ?? Infinity);
+    const start = Math.max(a.tMs, b.tMs);
+    const end = Math.min(endA, endB);
+    if (end > start && low(a) && low(b)) {
+      duration = (start === previousEnd ? duration : 0) + end - start;
+      previousEnd = end;
+      longest = Math.max(longest, duration);
+    }
+    if (endA <= endB) i++;
+    if (endB <= endA) j++;
+  }
+  return longest;
 }
 
 function statsForFoot(samples: CalibratedSample[]) {
@@ -56,22 +78,16 @@ function statsForFoot(samples: CalibratedSample[]) {
   let gyroSqSum = 0;
   let yawIntDeg = 0;
 
-  // First locate peak impact timestamp so ankle inversion roll is evaluated during weight-bearing contact
-  for (let i = 0; i < samples.length; i++) {
-    if (samples[i].accMagG > peakG) {
-      peakG = samples[i].accMagG;
-      peakIdx = i;
-    }
-  }
-  const footPeakTMs = samples[peakIdx].tMs;
-
   for (let i = 0; i < samples.length; i++) {
     const s = samples[i];
+    if (s.accMagG > peakG) {
+      peakG = s.accMagG;
+      peakIdx = i;
+    }
     if (s.pitchDeg > pitchMax) pitchMax = s.pitchDeg;
     if (s.pitchDeg < pitchMin) pitchMin = s.pitchDeg;
-    // Measure effective lateral inversion roll ONLY within weight-bearing contact window (+/-95ms around impact or >=1.45g)
-    // so mid-air leg-swing tilt never inflates ankle sprain risk metrics
-    if (Math.abs(s.tMs - footPeakTMs) <= 95 || s.accMagG >= 1.45) {
+    // Load and angle must occur in the same sample on the same shoe.
+    if (isLoadedSample(s)) {
       const effInversion = computeEffectiveInversionDeg(s.foot, s.rollDeg);
       if (effInversion > rollAbsMax) rollAbsMax = effInversion;
     }
@@ -142,7 +158,7 @@ export function extractEventFeaturesFromWindow(
     domYawRateAbsMaxDps: round2(dom.yawRateAbsMax),
     nonDomYawRateAbsMaxDps: round2(nonDom.yawRateAbsMax),
     bilateralDeltaTMs: round2(bilateralDeltaTMs),
-    bilateralAirTimeMs: round2(Math.min(dom.airMs, nonDom.airMs)),
+    bilateralAirTimeMs: sharedLowGMs(leftWindow, rightWindow),
     domAirTimeMs: round2(dom.airMs),
     nonDomAirTimeMs: round2(nonDom.airMs),
     domContactMs: round2(dom.contactMs),
@@ -170,7 +186,9 @@ export function extractEventFeaturesFromWindow(
     metrics.domYawRateAbsMaxDps,
     metrics.nonDomYawRateAbsMaxDps,
     metrics.bilateralDeltaTMs,
-    metrics.bilateralAirTimeMs,
+    // Preserve the historical v2 model contract at index 14. The physical
+    // rules and displayed duration use the measured overlap above.
+    Math.min(metrics.domAirTimeMs, metrics.nonDomAirTimeMs),
     metrics.domAirTimeMs,
     metrics.nonDomAirTimeMs,
     metrics.domContactMs,

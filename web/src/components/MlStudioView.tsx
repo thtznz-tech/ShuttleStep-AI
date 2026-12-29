@@ -11,11 +11,12 @@ import {
   Upload,
 } from "lucide-react";
 import {
+  FEATURE_VERSION,
   FOOTWORK_CLASSES,
   FOOTWORK_LABELS,
   type ClassifierMode,
   type FootworkClass,
-  type FootworkEvent,
+  type LiveFootworkEvent,
   type LabeledSample,
   type StoredMLModelRecord,
 } from "@/types/badminton";
@@ -31,7 +32,10 @@ interface MlStudioViewProps {
   mlModels: StoredMLModelRecord[];
   activeModelId: string | null;
   classifierMode: ClassifierMode;
-  latestEvent: FootworkEvent | null;
+  isRecording: boolean;
+  latestEvent: LiveFootworkEvent | null;
+  participantId: string;
+  onParticipantIdChange: (id: string) => void;
   onAddLabeledSamples: (samples: LabeledSample[]) => void;
   onDeleteLabeledSample: (id: string) => void;
   onClearLabeledSamples: () => void;
@@ -39,6 +43,13 @@ interface MlStudioViewProps {
   onActivateModel: (id: string) => void;
   onDeleteModel: (id: string) => void;
   onSetClassifierMode: (mode: ClassifierMode) => void;
+}
+
+function validationLabel({ metrics }: StoredMLModelRecord["model"]) {
+  const simulated = metrics.simulationSamples ? ` · 含 ${metrics.simulationSamples} 筆模擬` : "";
+  if (metrics.cvAccuracy === null) return `分組資料不足，無法估算準確率${simulated}`;
+  const method = metrics.cvStrategy === "grouped" ? "分組" : "舊版逐筆";
+  return `${method} ${metrics.cvFolds} 折準確率 ${(metrics.cvAccuracy * 100).toFixed(1)}%${simulated}`;
 }
 
 const TRAIN_CMD =
@@ -49,7 +60,10 @@ export function MlStudioView({
   mlModels,
   activeModelId,
   classifierMode,
+  isRecording,
   latestEvent,
+  participantId,
+  onParticipantIdChange,
   onAddLabeledSamples,
   onDeleteLabeledSample,
   onClearLabeledSamples,
@@ -63,43 +77,60 @@ export function MlStudioView({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
 
-  const activeModel = mlModels.find((m) => m.id === activeModelId) ?? mlModels[0] ?? null;
+  const activeModel = mlModels.find((m) => m.id === activeModelId);
 
+  const currentSamples = labeledSamples.filter((s) => s.featureVersion === FEATURE_VERSION);
+  const otherCount = labeledSamples.length - currentSamples.length;
   const counts = FOOTWORK_CLASSES.map((cls) => ({
     cls,
     count: labeledSamples.filter((s) => s.label === cls).length,
   }));
 
+  // Every run of the built-in generator shares the same synthetic participant.
+  const labelParticipant = latestEvent?.source === "simulator" ? "simulator" : participantId.trim();
   const handleCaptureLatest = () => {
-    if (!latestEvent) return;
+    if (!latestEvent || latestEvent.bilateralAvailable === false || !labelParticipant) return;
     onAddLabeledSamples([
       {
         id: `lbl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         label: selectedLabel,
         features: [...latestEvent.features],
+        featureVersion: FEATURE_VERSION,
         recordedAt: new Date().toISOString(),
-        source: "usb",
-        summaryText: `Δt ${latestEvent.splitStepDeltaMs}ms / 峰值 ${latestEvent.brakingPeakG}g / 翻轉 ${latestEvent.ankleRollPeakDeg}°`,
+        source: latestEvent.source,
+        participantId: labelParticipant,
+        sessionId: latestEvent.sessionId,
+        tMs: latestEvent.tMs,
+        summaryText: `${latestEvent.splitStepDeltaMs == null ? "時差無法評估" : "Δt " + latestEvent.splitStepDeltaMs + "ms"} / 峰值 ${latestEvent.brakingPeakG}g / 翻轉 ${latestEvent.ankleRollPeakDeg}°`,
       },
     ]);
   };
 
   const handleGenerateDemoDataset = () => {
     const generated: LabeledSample[] = [];
+    const batchId = Date.now();
     for (const cls of FOOTWORK_CLASSES) {
       const sim = generateSimulatedSession("single_rep_collector", "right", cls);
-      for (const ev of sim.events.slice(0, 6)) {
+      const origin = {
+        source: "simulator" as const,
+        participantId: "simulator",
+        sessionId: `demo_${batchId}_${cls}`,
+        featureVersion: FEATURE_VERSION,
+      };
+      const bilateralEvents = sim.events.filter((event) => event.bilateralAvailable !== false);
+      for (const ev of bilateralEvents.slice(0, 6)) {
         generated.push({
           id: `demo_${cls}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           label: cls,
           features: [...ev.features],
           recordedAt: new Date().toISOString(),
-          source: "simulator",
-          summaryText: `模擬示範：峰值 ${ev.brakingPeakG}g / Δt ${ev.splitStepDeltaMs}ms`,
+          ...origin,
+          tMs: ev.tMs,
+          summaryText: `模擬示範：峰值 ${ev.brakingPeakG}g / ${ev.splitStepDeltaMs == null ? "時差無法評估" : "Δt " + ev.splitStepDeltaMs + "ms"}`,
         });
       }
       // Also synthesize slight natural variations for balanced 10/class demo
-      const base = sim.events[0];
+      const base = bilateralEvents[0];
       if (base) {
         for (let i = 0; i < 4; i++) {
           const jittered = base.features.map((v, idx) =>
@@ -110,7 +141,8 @@ export function MlStudioView({
             label: cls,
             features: jittered,
             recordedAt: new Date().toISOString(),
-            source: "simulator",
+            ...origin,
+            tMs: base.tMs,
             summaryText: `模擬變體樣本 #${i + 1}`,
           });
         }
@@ -139,7 +171,7 @@ export function MlStudioView({
       };
       onImportModel(record);
       setUploadSuccess(
-        `成功匯入「${file.name}」（CV 準確率 ${(result.model.metrics.cvAccuracy * 100).toFixed(1)}%，引擎：${result.model.backend}）！`
+        `成功匯入「${file.name}」（${validationLabel(result.model)}，引擎：${result.model.backend}）！`
       );
     } catch {
       setUploadError("讀取模型檔案失敗，請確認檔案未損毀。");
@@ -174,6 +206,7 @@ export function MlStudioView({
           <div className="flex items-center gap-2">
             <button
               type="button"
+              disabled={isRecording}
               onClick={() => onSetClassifierMode("physics")}
               className={`rounded-xl border px-3 py-1.5 text-xs font-medium ${
                 classifierMode === "physics"
@@ -185,7 +218,7 @@ export function MlStudioView({
             </button>
             <button
               type="button"
-              disabled={!activeModel}
+              disabled={isRecording || !activeModel}
               onClick={() => onSetClassifierMode("custom_ml")}
               className={`rounded-xl border px-3 py-1.5 text-xs font-medium disabled:opacity-40 ${
                 classifierMode === "custom_ml"
@@ -197,6 +230,11 @@ export function MlStudioView({
             </button>
           </div>
         </div>
+        {isRecording && (
+          <p className="mt-2 text-xs text-amber-200">
+            錄製中已鎖定辨識模式與模型。可以匯入新模型，停止錄製後再切換。
+          </p>
+        )}
       </div>
 
       {/* Step 1: Collect & Label Samples */}
@@ -227,10 +265,26 @@ export function MlStudioView({
             })}
           </div>
 
+          <div className="mt-4 space-y-2 text-xs text-slate-300">
+            {latestEvent?.source === "simulator" ? (
+              <p>模擬器樣本會歸入同一組。</p>
+            ) : (
+              <label className="flex flex-wrap items-center gap-2">
+                參與者代碼
+                <input
+                  value={participantId}
+                  onChange={(event) => onParticipantIdChange(event.target.value)}
+                  placeholder="例如 P01，同一人沿用同一代碼"
+                  className="min-w-60 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
+                />
+              </label>
+            )}
+            <p className="text-slate-400">同一人或同一場次會分在同一組。每類至少需要兩個獨立組別才能估算準確率。</p>
+          </div>
           <div className="mt-4 flex flex-wrap gap-2">
             <button
               type="button"
-              disabled={!latestEvent}
+              disabled={!latestEvent || latestEvent.bilateralAvailable === false || !labelParticipant}
               onClick={handleCaptureLatest}
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-45"
             >
@@ -247,6 +301,10 @@ export function MlStudioView({
               快速產生示範標記集
             </button>
           </div>
+
+          {latestEvent?.bilateralAvailable === false && (
+            <p className="mt-2 text-xs text-amber-200">最新步伐缺少一腳的訊號，請等雙腳資料齊全後再標記。</p>
+          )}
 
           {/* Class Balance Bars */}
           <div className="mt-4 space-y-2">
@@ -268,6 +326,23 @@ export function MlStudioView({
               </div>
             ))}
           </div>
+
+          {otherCount > 0 && (
+            <div className="mt-3 text-xs text-amber-200">
+              有 {otherCount} 筆特徵版本不同或未標示。新版調整了落地時間窗與翻轉角算法，建議分開訓練。
+              {currentSamples.length > 0 && (
+                <button
+                  type="button"
+                  className="ml-2 underline underline-offset-2"
+                  onClick={() => triggerFileDownload(
+                    "badminton_labeled_dataset_v2.json", exportLabeledDatasetJson(currentSamples), "application/json"
+                  )}
+                >
+                  只匯出新版 {currentSamples.length} 筆
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3">
             <span className="text-xs text-slate-400 tabular-nums">
@@ -366,25 +441,32 @@ export function MlStudioView({
                   <div>
                     <div className="font-semibold text-white">{m.name}</div>
                     <div className="text-[11px] text-slate-400 tabular-nums">
-                      CV 準確率 {(m.model.metrics.cvAccuracy * 100).toFixed(1)}% ·{" "}
+                      {validationLabel(m.model)} ·{" "}
                       {m.model.metrics.sampleCount} 樣本 · {m.model.backend}
+                      {m.model.featureVersion === FEATURE_VERSION ? (
+                        <span> · 特徵 v{FEATURE_VERSION}</span>
+                      ) : (
+                        <p className="mt-1 text-amber-200">特徵版本不同或未標示，辨識可能失準。建議以新版樣本重新訓練。</p>
+                      )}
                     </div>
                   </div>
                   <div className="flex gap-1.5">
                     <button
                       type="button"
+                      disabled={isRecording}
                       onClick={() => {
                         onActivateModel(m.id);
                         onSetClassifierMode("custom_ml");
                       }}
-                      className="rounded-lg bg-amber-500/20 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-500/30"
+                      className="rounded-lg bg-amber-500/20 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-500/30 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       啟用模型
                     </button>
                     <button
                       type="button"
+                      disabled={isRecording && activeModel?.id === m.id}
                       onClick={() => onDeleteModel(m.id)}
-                      className="rounded-lg border border-slate-700 px-2 py-1 text-[11px] text-slate-400 hover:text-rose-300"
+                      className="rounded-lg border border-slate-700 px-2 py-1 text-[11px] text-slate-400 hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       刪除
                     </button>
@@ -397,15 +479,14 @@ export function MlStudioView({
       </div>
 
       {/* Confusion Matrix for Active Model */}
-      {activeModel && (
+      {activeModel?.model.metrics.confusionMatrix && (
         <div className="panel-card rounded-2xl p-5">
           <div className="mb-3 flex items-center justify-between">
             <h3 className="text-sm font-semibold text-white">
               目前模型交叉驗證混淆矩陣 — {activeModel.name}
             </h3>
             <span className="text-xs text-emerald-300 tabular-nums">
-              {activeModel.model.metrics.cvFolds}-Fold CV 準確率：
-              {(activeModel.model.metrics.cvAccuracy * 100).toFixed(1)}%
+              {validationLabel(activeModel.model)}
             </span>
           </div>
           <div className="overflow-x-auto">
@@ -465,6 +546,10 @@ export function MlStudioView({
                     {FOOTWORK_LABELS[s.label].zh}
                   </span>
                   <span className="ml-2 text-slate-400">{s.summaryText}</span>
+                  <div className="mt-1 text-slate-400">
+                    {s.participantId ?? "舊樣本"} · {s.sessionId ?? "缺少場次"}
+                    {s.tMs != null && ` · ${s.tMs} ms`}
+                  </div>
                 </div>
                 <button
                   type="button"

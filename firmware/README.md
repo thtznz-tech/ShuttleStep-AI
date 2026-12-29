@@ -110,19 +110,21 @@
 2. **燒錄接收端 — ESP32-WROOM-32（`usb_receiver`）**：
    - 開啟 `firmware/usb_receiver/usb_receiver.ino`（`board_config.h` 已預設 `BOARD_ESP32_WROOM32`）
    - 開發板選擇 **`ESP32 Dev Module`**（使用板載 CP2102 / CH340 USB 驅動，無需設定 `USB CDC On Boot`）
-   - 按 `Upload` 燒錄，開啟序列埠監控視窗（Baud rate: **`921600`**），確認每秒出現 `S,<uptime>,<l_hz>,<r_hz>,<l_loss>,<r_loss>,<rx_mac>*XX`
+   - 按 `Upload` 燒錄，開啟序列埠監控視窗（Baud rate: **`921600`**），確認每秒出現 `S,<uptime>,<l_hz>,<r_hz>,<l_loss>,<r_loss>,<rx_mac>,<l_age_ms>,<r_age_ms>*XX`
 3. **燒錄左腳節點 — ESP32-C3 SuperMini（LEFT, `FOOT_SIDE 0`）**：
-   - 開啟 `firmware/foot_node/foot_node.ino`（`board_config.h` 已預設 `BOARD_ESP32C3_SUPERMINI` 與 **`#define FOOT_SIDE 0`**）
+   - 開啟 `firmware/foot_node/foot_node.ino`（`board_config.h` 已預設 `BOARD_ESP32C3_SUPERMINI`。目前腳端預設是右腳，燒錄左腳前將 **`FOOT_SIDE` 改為 `0`**）
    - 開發板選擇 **`ESP32C3 Dev Module`**，並務必將 `Tools` → `USB CDC On Boot` 設為 **`Enabled`**（以便查看除錯序列埠訊息）
    - （選配）若要鎖定單播避免干擾，將 `RECEIVER_MAC` 改為步驟 2 印出的 `rx_mac`
    - 若無法進入下載模式，請按住板子上的 **`BOOT`** 鍵再點一下 **`RST`** 後放開再上傳
    - 按 `Upload` 燒錄至左腳 ESP32-C3 SuperMini
 4. **燒錄右腳節點 — ESP32-C3 SuperMini（RIGHT, `FOOT_SIDE 1`）**：
    - 將 `firmware/foot_node/board_config.h` 改為 **`#define FOOT_SIDE 1`**
-   - 按 `Upload` 燒錄至右腳 ESP32-C3 SuperMini（燒完可改回 `0` 保持預設）
-6. **連線驗證**：
+   - 按 `Upload` 燒錄至右腳 ESP32-C3 SuperMini（目前預設值為 `1`）
+5. **連線驗證**：
    - 三塊板子同時上電（兩腳平放靜止 1 秒讓陀螺儀校正）
    - 接收端序列埠應開始連續輸出 `B,0,...*XX`（左腳）與 `B,1,...*XX`（右腳），且 `S,...` 狀態行的 `left_hz` 與 `right_hz` 約為 **`100`**。
+   - 狀態行的最後兩欄依序為左、右腳批次的時間差估計（毫秒，可為負值）。每個週期各腳取最多最近 32 個有效且未重複的批次，以接收器收到的時間減去該批末筆樣本的標稱時間，取第 10 百分位數。少於 5 批時該欄回報 `NA`。舊接收器沒有這兩欄。
+   - 時間差包含無線傳輸、取樣排程與同步誤差，只供檢查時間品質。無法單獨用來校正時鐘或估算實際腳步時差。建議接收器及左右鞋端使用相同版本，避免舊版的 32 位微秒計時回繞。
    - 可在序列埠輸入測試指令（以換行結尾，不區分大小寫）：
      - `PING` → 回傳 `PONG*XX`
      - `SYNC` → 立即廣播時間同步封包（`SYNC RESET` 可遞增 `resetEpoch` 強制重置時鐘偏移）

@@ -8,45 +8,92 @@ import {
   type FootworkClass,
   type FootworkEvent,
   type Handedness,
+  type TimingQuality,
 } from "@/types/badminton";
-import { extractEventFeaturesFromWindow, type EventWindowMetrics } from "./features";
+import { extractEventFeaturesFromWindow, sharedLowGMs, type EventWindowMetrics } from "./features";
 import { predictWithCustomModel } from "./mlClassifier";
 
 export function classifyPhysicsRule(
-  metrics: EventWindowMetrics
-): { footworkClass: FootworkClass; confidence: number } {
+  metrics: EventWindowMetrics,
+  timingQuality: TimingQuality = "ok"
+): { footworkClass: FootworkClass | null; confidence: number } {
   const maxPeakG = Math.max(metrics.domPeakG, metrics.nonDomPeakG);
 
-  // 1. 後場起跳／剪刀腳: clear bilateral air time + strong landing + mid-air yaw rotation
-  if (
-    metrics.bilateralAirTimeMs >= 130 ||
-    (metrics.bilateralAirTimeMs >= 95 && metrics.midAirYawDeg >= 38 && maxPeakG >= 6.0)
-  ) {
+  const yawRate = Math.max(metrics.domYawRateAbsMaxDps, metrics.nonDomYawRateAbsMaxDps);
+  const strongTurn = yawRate >= 330 || metrics.midAirYawDeg >= 34 ||
+    (yawRate >= 200 && metrics.midAirYawDeg >= 22);
+  const shorterLowG = Math.min(metrics.domAirTimeMs, metrics.nonDomAirTimeMs);
+  const bothImpacts = Math.min(metrics.domPeakG, metrics.nonDomPeakG) >= 1.6;
+  // Offset landings can still share flight, but alternating foot lifts do not.
+  const rotatingJump = metrics.bilateralAirTimeMs >= 20 && shorterLowG >= 90 &&
+    metrics.midAirYawDeg >= 38 && maxPeakG >= 4.5;
+  // Dropped batches can hide one impact or interrupt a shared flight.
+  // Keep the observed duration. Never fill gaps with estimated flight.
+  const interruptedJump = metrics.bilateralAirTimeMs >= (bothImpacts ? 10 : 45) &&
+    Math.max(metrics.domAirTimeMs, metrics.nonDomAirTimeMs) >= 140 && shorterLowG >= 45 &&
+    Math.min(metrics.domYawRateAbsMaxDps, metrics.nonDomYawRateAbsMaxDps) >= 250 &&
+    metrics.midAirYawDeg >= 55 && maxPeakG >= 5;
+  if (interruptedJump || (bothImpacts && (metrics.bilateralAirTimeMs >= 125 || rotatingJump))) {
     return {
       footworkClass: "jump_scissor",
-      confidence: Math.min(0.95, 0.72 + (metrics.bilateralAirTimeMs - 90) / 400),
+      confidence: Math.min(0.95, 0.68 + metrics.bilateralAirTimeMs / 500),
     };
   }
 
-  // 2. 弓箭步煞車: strong dominant-leg braking impact, high ratio over non-dominant, heel strike
-  if (
-    metrics.domPeakG >= 5.0 &&
-    (metrics.peakGRatio >= 1.42 || metrics.domPitchMaxDeg >= 12.5) &&
-    metrics.domIsLeading === 1
-  ) {
+  // A softer braking step needs corroborating pitch, timing AND asymmetry.
+  const strongBrake = !strongTurn && metrics.domPeakG >= 5 &&
+    (metrics.peakGRatio >= 1.42 || metrics.domPitchMaxDeg >= 12.5);
+  const softBrake = !strongTurn && metrics.domPeakG >= 4 && metrics.peakGRatio >= 1.6 &&
+    metrics.domPitchMaxDeg >= 10 && metrics.bilateralDeltaTMs >= 80;
+  // A sliding trailing shoe may rotate at roughly 1 g with no landing
+  // peak. Never compare its noise maximum with the braking foot's peak.
+  const trailingDrag = !strongTurn && metrics.nonDomPeakG < 1.6 && metrics.domPeakG >= 4 &&
+    metrics.domPitchMaxDeg >= 10 && metrics.domAirTimeMs >= 20 &&
+    metrics.nonDomSwingGyroRmsDps >= 20;
+  if (trailingDrag || (bothImpacts && metrics.domIsLeading === 1 && (strongBrake || softBrake))) {
     return {
       footworkClass: "lunge",
-      confidence: Math.min(0.94, 0.74 + (metrics.domPeakG - 5.0) / 20),
+      confidence: !trailingDrag && strongBrake ? Math.min(0.94, 0.74 + (metrics.domPeakG - 5) / 20) : 0.68,
     };
   }
 
-  // 3. 啟動步: bilateral landing (including slightly late split steps up to 85ms when preceded by clear bilateral hop)
+  if (!bothImpacts || (shorterLowG >= 115 && metrics.bilateralAirTimeMs < 25)) {
+    return { footworkClass: null, confidence: 0 };
+  }
+
+  // A sustained turn can outlast a low peak rate. Test it before the timing
+  // rule so a short inter-foot delay alone cannot override a clear turn.
+  if (strongTurn) {
+    return {
+      footworkClass: "crossover",
+      confidence: Math.min(0.91, 0.68 + metrics.midAirYawDeg / 180),
+    };
+  }
+
+  // When receiver timing is suspect, do not infer a short or long inter-foot
+  // delay. Use per-shoe unloading and rotation, or abstain near their boundary.
+  const balance = Math.min(metrics.domPeakG, metrics.nonDomPeakG) / maxPeakG;
+  if (timingQuality === "suspect") {
+    if (shorterLowG >= 45 && shorterLowG <= 110 && yawRate < 150 && balance >= 0.52)
+      return { footworkClass: "split_step", confidence: 0.6 };
+    if (shorterLowG < 45 && yawRate >= 85 && yawRate < 270 &&
+        balance >= 0.6 && metrics.domPitchMaxDeg < 13)
+      return { footworkClass: "chasse", confidence: 0.6 };
+    return { footworkClass: null, confidence: 0 };
+  }
+
+  // A longer, low-rotation hop is stronger evidence than landing times alone.
+  const pairedHop = yawRate < 180 && (metrics.bilateralAirTimeMs >= 40 ||
+    (shorterLowG >= 45 && shorterLowG <= 110));
+  const partialHop = metrics.bilateralAirTimeMs >= 10 && shorterLowG >= 30 &&
+    Math.max(metrics.domAirTimeMs, metrics.nonDomAirTimeMs) >= 60 &&
+    yawRate < 90 && metrics.bilateralDeltaTMs <= 80;
+  const closeLanding = metrics.bilateralDeltaTMs <= 55 &&
+    (Math.max(metrics.domAirTimeMs, metrics.nonDomAirTimeMs) >= 40 || yawRate < 90);
   if (
-    maxPeakG >= 2.2 &&
+    (maxPeakG >= 2.2 || (metrics.bilateralAirTimeMs >= 25 && maxPeakG >= 1.85)) &&
     metrics.peakGRatio < 1.78 &&
-    (metrics.bilateralDeltaTMs <= 55 ||
-      (metrics.bilateralDeltaTMs <= 85 &&
-        Math.max(metrics.domAirTimeMs, metrics.nonDomAirTimeMs) >= 30))
+    (closeLanding || partialHop || (pairedHop && metrics.bilateralDeltaTMs <= 120))
   ) {
     return {
       footworkClass: "split_step",
@@ -54,26 +101,17 @@ export function classifyPhysicsRule(
     };
   }
 
-  // 4. 交叉步: noticeable yaw angular velocity & hip rotation without high bilateral jump
-  if (
-    Math.max(metrics.domYawRateAbsMaxDps, metrics.nonDomYawRateAbsMaxDps) >= 330 ||
-    metrics.midAirYawDeg >= 34
-  ) {
-    return {
-      footworkClass: "crossover",
-      confidence: Math.min(0.91, 0.68 + metrics.midAirYawDeg / 180),
-    };
+  // A shuffle needs positive evidence of two staggered, comparable contacts.
+  if (metrics.bilateralDeltaTMs >= 35 && metrics.bilateralDeltaTMs <= 200 &&
+      balance >= 0.52 && yawRate < 270 && metrics.midAirYawDeg < 30 &&
+      shorterLowG < 115 && metrics.domPitchMaxDeg < 13) {
+    return { footworkClass: "chasse", confidence: 0.76 };
   }
-
-  // 5. 並步／墊步: rhythmic low-yaw lateral/linear transition
-  return {
-    footworkClass: "chasse",
-    confidence: 0.76,
-  };
+  return { footworkClass: null, confidence: 0 };
 }
 
 export function evaluateAnomalyFlags(
-  cls: FootworkClass,
+  cls: FootworkClass | null,
   metrics: EventWindowMetrics
 ): AnomalyFlag[] {
   const flags: AnomalyFlag[] = [];
@@ -82,7 +120,7 @@ export function evaluateAnomalyFlags(
   if (cls === "split_step" && metrics.bilateralDeltaTMs > 38) {
     flags.push("late_split_step");
   }
-  if (maxRoll >= ANKLE_INVERSION_WARN_DEG && Math.max(metrics.domPeakG, metrics.nonDomPeakG) >= 2.35) {
+  if (maxRoll >= ANKLE_INVERSION_WARN_DEG) {
     flags.push("high_ankle_roll");
   }
   if (cls === "lunge" && (metrics.domPeakG >= 8.2 || metrics.domPitchMaxDeg >= 24)) {
@@ -150,14 +188,27 @@ export class FootworkAnalyzer {
   private sampleTickCounter = 0;
   private lastPeakTMs = -Infinity;
   private eventCounter = 0;
+  private timingQuality: TimingQuality = "ok";
+  private pendingQuality: TimingQuality = "ok";
+  private recentSplitPeaks: number[] = [];
+  private lastQuickStep = false;
+  private lastPairedPeak = -Infinity;
 
-  // 5-Gate Court-Match Biomechanical Thresholds:
-  // 1) Dynamic impulse above unconditional rolling-median baseline >= 1.48g (peak >= 2.42g)
-  // 2) Multi-sample impulse area >= 0.036 g*s (>= 3 samples >= 1.75g)
-  // 3) Peak swing/landing angular velocity >= 76 deg/s
-  // 4) Symmetric turnaround vector angular excursion >= 7.2 deg AND directional coherence >= 0.40
-  //    (eliminates seated leg bouncing 抖腳, desk knocks, and RF/EMI oscillation by phase orthogonality)
-  // 5) Schmitt hysteresis recovery (< +0.48g dynamic for >= 4 samples) + per-foot clock jump immunity
+  // Called on the USB path only. Simulated samples share one clock.
+  setTimingQuality(quality: TimingQuality): void {
+    this.timingQuality = quality;
+    if (this.pendingTriggerTMs !== null && quality !== "ok" && this.pendingQuality !== "suspect") {
+      this.pendingQuality = quality;
+    }
+  }
+
+  private clearSequence(): void {
+    this.recentSplitPeaks = [];
+    this.lastQuickStep = false;
+    this.lastPairedPeak = -Infinity;
+  }
+
+  // Normal impact thresholds. A paired low-g hop has separate bounds below.
   private readonly triggerDynG = 1.48;
   private readonly sustainDynG = 0.62;
   private readonly rearmDynG = 0.48;
@@ -168,7 +219,9 @@ export class FootworkAnalyzer {
   private readonly minDirectionalCoherence = 0.48;
   private readonly refractoryMs = 340;
   private readonly windowBeforeMs = 260;
-  private readonly windowAfterMs = 165;
+  // Late trailing impacts can peak 170 ms after the leading peak, plus trigger lead time.
+  private readonly windowAfterMs = 240;
+  private readonly missingFootGraceMs = 60;
   private pendingTriggerTMs: number | null = null;
   private pendingTriggerFoot: FootSide | null = null;
 
@@ -200,6 +253,8 @@ export class FootworkAnalyzer {
   }
 
   reset(): void {
+    this.clearSequence();
+    this.timingQuality = "ok";
     this.leftHistory = [];
     this.rightHistory = [];
     this.leftTrigger = createFootTriggerState();
@@ -222,6 +277,8 @@ export class FootworkAnalyzer {
     if (st.lastSampleTMs !== null) {
       const dt = sample.tMs - st.lastSampleTMs;
       if (dt < -20 || dt > 1500) {
+        this.clearSequence();
+        this.lastPeakTMs = -Infinity;
         hist.length = 0;
         st.magWindow = [];
         st.rearmed = false;
@@ -239,6 +296,7 @@ export class FootworkAnalyzer {
 
     // 2. Hardware scale-transition or I2C bus-fault blanking
     if (sample.busFault || sample.scaleBlanking) {
+      this.clearSequence();
       st.blankSamples = Math.max(st.blankSamples, 22);
       st.rearmed = false;
       st.quietCount = 0;
@@ -292,19 +350,36 @@ export class FootworkAnalyzer {
     const clocksSynced =
       otherSt.lastSampleTMs !== null &&
       Math.abs(sample.tMs - otherSt.lastSampleTMs) <= 2000;
+    const unloaded = () => hist.slice(-16).some((s, i, tail) =>
+      i > 0 && sample.tMs - s.tMs <= 145 && s.tMs - tail[i - 1].tMs <= 15 &&
+      s.accMagG < 0.72 && tail[i - 1].accMagG < 0.72);
+    // Only shorten the holdoff after a paired quick step and a fresh lift.
+    const quick = this.lastQuickStep && sample.tMs - this.lastPeakTMs < this.refractoryMs &&
+      sample.tMs - this.lastPeakTMs >= 270 && this.timingQuality === "ok" && unloaded();
+    const holdoff = quick ? 270 : this.refractoryMs;
     const refractoryClear =
-      sample.tMs - st.lastFootEventTMs >= this.refractoryMs &&
-      (!clocksSynced || sample.tMs - otherSt.lastFootEventTMs >= this.refractoryMs);
+      sample.tMs - st.lastFootEventTMs >= holdoff &&
+      (!clocksSynced || sample.tMs - otherSt.lastFootEventTMs >= holdoff);
+    // Learn only from recent confirmed split steps. A softer trigger waits for
+    // a local maximum so it cannot move the normal threshold crossing earlier.
+    const softPeak = () => {
+      if (st.prevDynG < 0.88 || st.prevDynG >= this.triggerDynG || dynG > st.prevDynG ||
+          dynG < this.sustainDynG || !clocksSynced || !unloaded()) return false;
+      const threshold = this.recentSplitPeaks.length >= 3
+        ? Math.min(1.12, Math.max(0.88, (medianOfArray(this.recentSplitPeaks) - 1) * 0.5))
+        : 1.04;
+      return st.prevDynG >= threshold;
+    };
 
     // 5. Trigger pending window on sustained (>=2 sample) dynamic impact when non-stationary
     if (
       this.pendingTriggerTMs === null &&
       !sample.isStationary &&
       st.rearmed &&
-      dynG >= this.triggerDynG &&
-      st.prevDynG >= this.sustainDynG &&
-      refractoryClear
+      refractoryClear && st.prevDynG >= this.sustainDynG &&
+      (dynG >= this.triggerDynG || softPeak())
     ) {
+      this.pendingQuality = this.timingQuality;
       this.pendingTriggerTMs = sample.tMs;
       this.pendingTriggerFoot = sample.foot;
       st.rearmed = false;
@@ -313,17 +388,13 @@ export class FootworkAnalyzer {
 
     st.prevDynG = dynG;
 
-    // Finalize event once the TRIGGERING foot's clock advances by windowAfterMs
-    if (
-      this.pendingTriggerTMs !== null &&
-      sample.foot === this.pendingTriggerFoot &&
-      sample.tMs >= this.pendingTriggerTMs + this.windowAfterMs
-    ) {
-      const centerTMs = this.pendingTriggerTMs;
-      const trigFoot = this.pendingTriggerFoot;
-      this.pendingTriggerTMs = null;
-      this.pendingTriggerFoot = null;
-      return this.finalizeWindow(centerTMs, trigFoot);
+    // Allow either stream to expire the window if the triggering shoe disappears.
+    if (this.pendingTriggerTMs !== null) {
+      const end = this.pendingTriggerTMs + this.windowAfterMs;
+      const otherReady = otherSt.lastSampleTMs !== null && otherSt.lastSampleTMs >= end;
+      if (sample.tMs >= end && (otherReady || sample.tMs >= end + this.missingFootGraceMs)) {
+        return this.flush();
+      }
     }
 
     return null;
@@ -342,7 +413,8 @@ export class FootworkAnalyzer {
 
   private validateFootKinematics(
     win: CalibratedSample[],
-    centerTMs: number
+    centerTMs: number,
+    lightPair: boolean
   ): {
     valid: boolean;
     peakG: number;
@@ -413,9 +485,7 @@ export class FootworkAnalyzer {
       }
     }
 
-    // Strictly symmetric turnaround window [peakTMs - R, peakTMs + R] around peakTMs!
-    // By trigonometric symmetry sin(pi/2 + 2*pi*f*R) == sin(pi/2 - 2*pi*f*R), ANY harmonic oscillation
-    // (seated leg bouncing 抖腳 at any frequency/force, desk knock, EMI) integrates to ~0 net excursion!
+    // Opposing angular velocities around the peak reduce the net excursion.
     const peakTMs = win[peakIdx].tMs;
     const preSpanMs = peakTMs - win[0].tMs;
     const postSpanMs = win[win.length - 1].tMs - peakTMs;
@@ -483,15 +553,21 @@ export class FootworkAnalyzer {
     const chatterRejected = diffSteps >= 6 && signFlips / diffSteps >= 0.65;
     const dynamicSpanG = peakG - Math.min(1.15, minG);
 
+    // A short, continuous unloading phase before the impact corroborates
+    // low-amplitude hops. A single bad reading cannot unlock the softer gate.
+    const airborne = win.some((s, i) => i > 0 && s.tMs < peakTMs &&
+      peakTMs - s.tMs <= 150 && s.tMs - win[i - 1].tMs <= 15 &&
+      s.accMagG < 0.72 && win[i - 1].accMagG < 0.72);
+    const swing = maxGyroDps >= this.minCourtGyroDps && netExcursionDeg >= this.minNetExcursionDeg;
+    const lightHop = airborne && maxGyroDps >= 55 && netExcursionDeg >= 4 && coherence >= 0.55;
     const valid =
       !chatterRejected &&
       !isElasticBounce &&
-      peakG >= this.minPeakAccG &&
-      dynamicSpanG >= this.triggerDynG &&
+      ((peakG >= this.minPeakAccG && dynamicSpanG >= this.triggerDynG) ||
+        (lightPair && lightHop && peakG >= 1.85 && dynamicSpanG >= 1.15)) &&
       highCount >= 3 &&
-      impulseAreaGs >= this.minImpulseAreaGs &&
-      maxGyroDps >= this.minCourtGyroDps &&
-      netExcursionDeg >= this.minNetExcursionDeg &&
+      impulseAreaGs >= (lightPair && lightHop ? 0.024 : this.minImpulseAreaGs) &&
+      (swing || lightHop) &&
       coherence >= this.minDirectionalCoherence;
 
     return {
@@ -509,7 +585,9 @@ export class FootworkAnalyzer {
     centerTMs: number,
     triggerFoot: FootSide
   ): FootworkEvent | null {
-    const startTMs = centerTMs - this.windowBeforeMs;
+    const rapid = centerTMs > this.lastPeakTMs && centerTMs - this.lastPeakTMs < this.refractoryMs;
+    // Exclude the preceding trailing contact in short, alternating sequences.
+    const startTMs = Math.max(centerTMs - this.windowBeforeMs, this.lastPairedPeak + 45);
     const endTMs = centerTMs + this.windowAfterMs;
 
     const clocksSynced =
@@ -530,8 +608,13 @@ export class FootworkAnalyzer {
     if (leftWin.length < 4 && rightWin.length < 4) return null;
 
     // 5-Gate Court-Match Kinematic Validation (protects BOTH physics and custom_ml modes)
-    const leftKin = this.validateFootKinematics(leftWin, centerTMs);
-    const rightKin = this.validateFootKinematics(rightWin, centerTMs);
+    const pairedLift = sharedLowGMs(leftWin.filter(s => s.tMs <= centerTMs),
+      rightWin.filter(s => s.tMs <= centerTMs)) >= 20;
+    const hasContact = (win: CalibratedSample[]) => win.filter(s =>
+      Math.abs(s.tMs - centerTMs) <= 85 && s.accMagG >= 1.6).length >= 2;
+    const lightPair = pairedLift && hasContact(leftWin) && hasContact(rightWin);
+    const leftKin = this.validateFootKinematics(leftWin, centerTMs, lightPair);
+    const rightKin = this.validateFootKinematics(rightWin, centerTMs, lightPair);
     if (!leftKin.valid && !rightKin.valid) {
       return null;
     }
@@ -551,12 +634,31 @@ export class FootworkAnalyzer {
     const activeMode: ClassifierMode =
       this.mode === "custom_ml" && this.customModel ? "custom_ml" : "physics";
 
-    const prediction =
-      activeMode === "custom_ml" && this.customModel
+    // A stale tail from a disconnected shoe does not establish bilateral timing.
+    const coversImpact = (win: CalibratedSample[]) =>
+      win.length >= 8 && win[0].tMs <= centerTMs && win[win.length - 1].tMs >= centerTMs + 110;
+    const bilateralAvailable = coversImpact(leftWin) && coversImpact(rightWin);
+    const prediction = !bilateralAvailable
+      ? { footworkClass: null, confidence: 0 }
+      : activeMode === "custom_ml" && this.customModel
         ? predictWithCustomModel(this.customModel, features)
-        : classifyPhysicsRule(metrics);
+        : classifyPhysicsRule(metrics, this.pendingQuality);
 
-    const flags = evaluateAnomalyFlags(prediction.footworkClass, metrics);
+    const peakOf = (win: CalibratedSample[]) => win.reduce((best, s) =>
+      s.accMagG > best.accMagG ? s : best);
+    const paired = bilateralAvailable && Math.min(metrics.leftPeakG, metrics.rightPeakG) >= 1.6;
+    const reliable = paired && this.pendingQuality === "ok";
+    const fastClass = prediction.footworkClass === "chasse" || prediction.footworkClass === "split_step";
+    if (rapid && (!fastClass || !reliable)) return null;
+    this.lastQuickStep = reliable && fastClass;
+    this.lastPairedPeak = this.lastQuickStep
+      ? Math.max(peakOf(leftWin).tMs, peakOf(rightWin).tMs) : -Infinity;
+    if (reliable && prediction.footworkClass === "split_step" && lightPair && metrics.bilateralDeltaTMs <= 55) {
+      this.recentSplitPeaks.push(Math.max(metrics.leftPeakG, metrics.rightPeakG));
+      if (this.recentSplitPeaks.length > 7) this.recentSplitPeaks.shift();
+    }
+    const flags = evaluateAnomalyFlags(prediction.footworkClass, metrics)
+      .filter(flag => reliable || flag !== "late_split_step");
 
     if (leftWin.length > 0) this.leftTrigger.lastFootEventTMs = centerTMs;
     if (rightWin.length > 0) this.rightTrigger.lastFootEventTMs = centerTMs;
@@ -574,18 +676,21 @@ export class FootworkAnalyzer {
       confidence: prediction.confidence,
       classifierSource: activeMode,
       leadingFoot,
-      leftPeakG: metrics.leftPeakG,
-      rightPeakG: metrics.rightPeakG,
-      splitStepDeltaMs: metrics.bilateralDeltaTMs,
+      bilateralAvailable,
+      leftPeakG: leftWin.length ? metrics.leftPeakG : null,
+      rightPeakG: rightWin.length ? metrics.rightPeakG : null,
+      timingQuality: this.pendingQuality,
+      unclassifiedReason: !bilateralAvailable ? "missing_foot" : !prediction.footworkClass ? "uncertain" : undefined,
+      splitStepDeltaMs: reliable ? metrics.bilateralDeltaTMs : null,
       brakingPeakG: Math.max(metrics.domPeakG, metrics.nonDomPeakG),
       heelStrikePitchDeg: metrics.domPitchMaxDeg,
       ankleRollPeakDeg: maxRoll,
-      airTimeMs: metrics.bilateralAirTimeMs,
-      contactMs: Math.round((metrics.domContactMs + metrics.nonDomContactMs) / 2),
+      airTimeMs: bilateralAvailable && this.pendingQuality === "ok" ? metrics.bilateralAirTimeMs : null,
+      contactMs: bilateralAvailable ? Math.round((metrics.domContactMs + metrics.nonDomContactMs) / 2) : null,
       stepIntervalMs: Math.round(stepIntervalMs),
       midAirYawDeg: metrics.midAirYawDeg,
       flags,
-      features,
+      features: bilateralAvailable ? features : [],
     };
   }
 }

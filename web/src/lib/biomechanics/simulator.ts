@@ -1,5 +1,7 @@
 import type {
   CalibratedSample,
+  ClassifierMode,
+  CustomMLModel,
   DrillContext,
   FootSide,
   FootworkClass,
@@ -20,6 +22,7 @@ export type SimulationScenario =
   | "balanced_six_point"
   | "lunge_ankle_risk"
   | "fatigue_decay"
+  | "recognition_check"
   | "single_rep_collector";
 
 export const SIMULATION_SCENARIOS: Record<
@@ -40,6 +43,11 @@ export const SIMULATION_SCENARIOS: Record<
     zh: "後半段體能衰退模擬",
     desc: "前半段動作穩定俐落，後半段啟動延遲拉長且腳踝穩定度明顯下降。",
     drill: "six_point",
+  },
+  recognition_check: {
+    zh: "辨識測試｜輕啟動、快並步與拖地",
+    desc: "每輪約 10 秒。依序為輕啟動 2 步、連續並步 3 步、後腳拖地弓箭步、交叉步、剪刀腳。最後兩次是交替卸重與單腳踏地，預設物理規則應標為未確定。",
+    drill: "free_rally",
   },
   single_rep_collector: {
     zh: "單一步伐高一致訓練樣本",
@@ -63,12 +71,27 @@ interface RepSpec {
   ankleRollDeg: number;
   airMs: number;
   yawRateDps: number;
+  trail?: "sliding" | "still";
 }
 
 function buildScenarioSpecs(
   scenario: SimulationScenario,
   targetClass?: FootworkClass
 ): RepSpec[] {
+  if (scenario === "recognition_check") {
+    // These parameters drive only the raw sensor generator. No label or
+    // schedule is passed into the detector, online or in the quick report.
+    return [
+      { ...specForClass("split_step", 1400, false), domPeakG: 2.25, nonDomPeakG: 2.15 },
+      { ...specForClass("split_step", 2250, false), domPeakG: 2.15, nonDomPeakG: 2.1 },
+      ...[3200, 3520, 3810].map(t => specForClass("chasse", t, false)),
+      { ...specForClass("lunge", 4850, false), trail: "sliding" },
+      specForClass("crossover", 5900, false),
+      specForClass("jump_scissor", 7000, false),
+      { ...specForClass("chasse", 8100, false), deltaTMs: 170, airMs: 140, yawRateDps: 80 },
+      { ...specForClass("chasse", 9200, false), trail: "still", airMs: 0, yawRateDps: 75 },
+    ];
+  }
   if (scenario === "single_rep_collector") {
     const cls = targetClass ?? "lunge";
     return Array.from({ length: 6 }, (_, i) => specForClass(cls, 1400 + i * 1050, false));
@@ -189,6 +212,15 @@ function specForClass(
   }
 }
 
+// Build a planted pose before releasing it. The gyroscope and gravity use
+// the same trajectory, so a landing does not leave a permanent roll offset.
+function landingPose(ms: number) {
+  if (ms <= -100 || ms >= 310) return 0;
+  if (ms < 0) return (1 + Math.cos(Math.PI * ms / 100)) / 2;
+  if (ms <= 130) return 1;
+  return (1 + Math.cos(Math.PI * (ms - 130) / 180)) / 2;
+}
+
 export function generateScenarioRawSamples(
   scenario: SimulationScenario,
   handedness: Handedness = "right",
@@ -202,6 +234,7 @@ export function generateScenarioRawSamples(
   const dtMs = 10;
   const domFoot: FootSide = handedness === "right" ? "right" : "left";
 
+  const mirror = handedness === "right" ? 1 : -1;
   const leftRaw: ImuSample[] = [];
   const rightRaw: ImuSample[] = [];
 
@@ -213,12 +246,23 @@ export function generateScenarioRawSamples(
       let extraPitchDeg = 0;
       let extraRollDeg = 0;
       let extraMagG = 0;
-      let gyroX = 0;
-      let gyroY = 0;
-      let gyroZ = 0;
+      let pitchRate = 0;
+      let rollRate = 0;
+      let yawRate = 0;
       let inFlight = false;
 
       for (const spec of specs) {
+        if (!isDom && spec.trail) {
+          // The sliding shoe rotates under gravity without a separate impact.
+          if (spec.trail === "sliding") {
+            const rel = tMs - spec.centerTMs;
+            const tilt = (ms: number) => Math.abs(ms) < 300
+              ? -mirror * 14 * (1 + Math.cos(Math.PI * ms / 300)) : 0;
+            extraRollDeg += tilt(rel);
+            rollRate += (tilt(rel) - tilt(rel - dtMs)) * 1000 / dtMs;
+          }
+          continue;
+        }
         const footPeakT = isDom ? spec.centerTMs : spec.centerTMs + spec.deltaTMs;
         const peakG = isDom ? spec.domPeakG : spec.nonDomPeakG;
 
@@ -229,7 +273,7 @@ export function generateScenarioRawSamples(
           if (tMs >= flightStart && tMs <= flightEnd) {
             inFlight = true;
             extraMagG = -0.78;
-            gyroZ += (isDom ? 1 : -1) * spec.yawRateDps * 0.7;
+            yawRate += (foot === "right" ? 1 : -1) * spec.yawRateDps * 0.7;
           }
         }
 
@@ -237,24 +281,27 @@ export function generateScenarioRawSamples(
         const gEnv = gaussian(tMs, footPeakT, 28);
         if (gEnv > 0.02 && !inFlight) {
           extraMagG = Math.max(extraMagG, (peakG - 1.0) * gEnv);
-          const footRollTarget = isDom ? spec.ankleRollDeg : spec.ankleRollDeg * 0.6;
-          const footPitchTarget = isDom ? spec.domPitchMaxDeg : spec.domPitchMaxDeg * 0.45;
-          extraPitchDeg += footPitchTarget * gEnv;
-          extraRollDeg += (foot === "right" ? 1 : -1) * footRollTarget * gEnv;
-          // Note: in Madgwick body frame, +rollDeg (right side down) corresponds to -gxDps,
-          // and +pitchDeg (toe up) corresponds to -gyDps; integral of gEnv (sigma=28ms) is 0.0702s (1 / 0.0702 = 14.25).
-          gyroX += (foot === "right" ? -1 : 1) * footRollTarget * 14.4 * gEnv;
-          const pitchSwingMag = Math.max(95, Math.abs(footPitchTarget) * 14.4);
-          gyroY += (footPitchTarget >= 0 ? -1 : 1) * pitchSwingMag * gEnv;
-          gyroZ += (isDom ? 1 : -1) * spec.yawRateDps * gEnv;
+          yawRate += (foot === "right" ? 1 : -1) * spec.yawRateDps * gEnv;
         }
+        const relativeMs = tMs - footPeakT;
+        const pose = landingPose(relativeMs);
+        const rate = (pose - landingPose(relativeMs - dtMs)) * 1000 / dtMs;
+        const rollTarget = (foot === "right" ? 1 : -1) * spec.ankleRollDeg * (isDom ? 1 : 0.6);
+        const pitchTarget = spec.domPitchMaxDeg * (isDom ? 1 : 0.45);
+        extraPitchDeg += pitchTarget * pose;
+        extraRollDeg += rollTarget * pose;
+        pitchRate += pitchTarget * rate;
+        rollRate += rollTarget * rate;
       }
 
       const noise = Math.sin(tMs * 0.071 + (isDom ? 0 : 1.7)) * 0.025;
-      const gVec = eulerToGravityBody(
-        mountTiltPitchDeg + extraPitchDeg,
-        mountTiltRollDeg + extraRollDeg
-      );
+      const pitch = mountTiltPitchDeg + extraPitchDeg;
+      const roll = mirror * mountTiltRollDeg + extraRollDeg;
+      const gVec = eulerToGravityBody(pitch, roll);
+      // Project world yaw onto the tilted sensor axes at the interval midpoint.
+      const midRoll = roll - rollRate * dtMs / 2000;
+      const axis = eulerToGravityBody(pitch - pitchRate * dtMs / 2000, midRoll);
+      const rollRad = midRoll * Math.PI / 180;
 
       const scale = inFlight ? Math.max(0.18, 1 + extraMagG) : 1 + extraMagG;
       const sample: ImuSample = {
@@ -262,11 +309,11 @@ export function generateScenarioRawSamples(
         tMs,
         seq,
         axG: gVec.axG * scale + noise,
-        ayG: gVec.ayG * scale + noise * 0.5,
+        ayG: gVec.ayG * scale + mirror * noise * 0.5,
         azG: gVec.azG * scale + noise,
-        gxDps: gyroX,
-        gyDps: gyroY,
-        gzDps: gyroZ,
+        gxDps: -rollRate + yawRate * axis.axG,
+        gyDps: -pitchRate * Math.cos(rollRad) + yawRate * axis.ayG,
+        gzDps: -pitchRate * Math.sin(rollRad) + yawRate * axis.azG,
       };
 
       if (foot === "left") leftRaw.push(sample);
@@ -280,8 +327,11 @@ export function generateScenarioRawSamples(
 export function generateSimulatedSession(
   scenario: SimulationScenario,
   handedness: Handedness = "right",
-  targetClass?: FootworkClass
+  targetClass?: FootworkClass,
+  mode: ClassifierMode = "physics",
+  model: CustomMLModel | null = null
 ): {
+  classifierMode: ClassifierMode;
   leftCalibrated: CalibratedSample[];
   rightCalibrated: CalibratedSample[];
   events: FootworkEvent[];
@@ -303,6 +353,8 @@ export function generateSimulatedSession(
   const leftAhrs = new MadgwickAHRS(0.12);
   const rightAhrs = new MadgwickAHRS(0.12);
   const analyzer = new FootworkAnalyzer(handedness);
+  analyzer.setCustomModel(model);
+  analyzer.setMode(mode);
 
   const leftCalibrated: CalibratedSample[] = [];
   const rightCalibrated: CalibratedSample[] = [];
@@ -321,5 +373,5 @@ export function generateSimulatedSession(
   const flushed = analyzer.flush();
   if (flushed) events.push(flushed);
 
-  return { leftCalibrated, rightCalibrated, events, durationSec };
+  return { leftCalibrated, rightCalibrated, events, durationSec, classifierMode: analyzer.getMode() };
 }

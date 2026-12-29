@@ -1,7 +1,7 @@
 "use client";
 
 import { Download, Eye, History, Trash2, TrendingUp } from "lucide-react";
-import { DRILL_LABELS, type TrainingSession } from "@/types/badminton";
+import { ANKLE_INVERSION_WARN_DEG, DRILL_LABELS, type TrainingSession } from "@/types/badminton";
 import { exportSessionJson, triggerFileDownload } from "@/lib/storage/indexedDb";
 
 interface HistoryTrendsViewProps {
@@ -15,14 +15,15 @@ export function HistoryTrendsView({
   onOpenSession,
   onDeleteSession,
 }: HistoryTrendsViewProps) {
-  const chronological = [...sessions].reverse(); // oldest -> newest for trend line
+  const chronological = sessions.filter((s) => s.summary.totalSteps > 0).reverse(); // oldest -> newest for trend line
 
   const renderTrendSvg = (
-    values: number[],
+    values: (number | null)[],
     color: string,
     maxVal: number,
     unit: string
   ) => {
+    if (values.every((v) => v == null)) return <p className="text-xs text-slate-400">尚無可評分場次</p>;
     const w = 320;
     const h = 110;
     const pad = { l: 28, r: 14, t: 16, b: 20 };
@@ -30,13 +31,17 @@ export function HistoryTrendsView({
     const plotH = h - pad.t - pad.b;
 
     const pts = values.map((v, i) => {
+      if (v == null) return null;
       const x =
         values.length === 1 ? pad.l + plotW / 2 : pad.l + (i / (values.length - 1)) * plotW;
       const y = pad.t + plotH - (Math.min(maxVal, Math.max(0, v)) / maxVal) * plotH;
       return { x, y, v };
     });
 
-    const linePath = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.y}`).join(" ");
+    // Missing sessions keep their spot on the timeline and break the line.
+    const linePath = pts.map((p, i) =>
+      p ? `${pts[i - 1] ? "L" : "M"}${p.x},${p.y}` : ""
+    ).join(" ");
 
     return (
       <svg viewBox={`0 0 ${w} ${h}`} className="w-full">
@@ -70,7 +75,7 @@ export function HistoryTrendsView({
         {pts.length > 1 && (
           <path d={linePath} fill="none" stroke={color} strokeWidth={2.2} />
         )}
-        {pts.map((p, i) => (
+        {pts.map((p, i) => p && (
           <g key={i}>
             <circle cx={p.x} cy={p.y} r={4} fill={color} stroke="#0B1117" strokeWidth={1.5} />
             <text
@@ -121,19 +126,19 @@ export function HistoryTrendsView({
         <div className="panel-card rounded-2xl p-4">
           <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-sky-300">
             <TrendingUp className="h-3.5 w-3.5" />
-            啟動時差 Δt（越低越快）
+            啟動時差 Δt（越低越同步）
           </h3>
           {renderTrendSvg(
-            chronological.map((s) => Math.round(s.summary.avgSplitStepDeltaMs)),
+            chronological.map((s) => s.summary.avgSplitStepDeltaMs),
             "#38BDF8",
-            Math.max(80, ...chronological.map((s) => s.summary.avgSplitStepDeltaMs + 10)),
+            Math.max(80, ...chronological.map((s) => (s.summary.avgSplitStepDeltaMs ?? 0) + 10)),
             "ms"
           )}
         </div>
         <div className="panel-card rounded-2xl p-4">
           <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-rose-300">
             <TrendingUp className="h-3.5 w-3.5" />
-            最大腳踝翻轉角（&lt;16° 較安全）
+            最大負重內翻角
           </h3>
           {renderTrendSvg(
             chronological.map((s) => Math.round(s.summary.maxAnkleRollDeg)),
@@ -178,19 +183,19 @@ export function HistoryTrendsView({
                   </td>
                   <td className="px-3 py-3">
                     <span className="font-semibold text-emerald-300">
-                      {s.summary.overallScore} 分
+                      {s.summary.totalSteps ? `${s.summary.overallScore} 分` : "資料不足"}
                     </span>
                     <span className="ml-1.5 text-slate-400">({s.summary.totalSteps} 步)</span>
                   </td>
                   <td className="px-3 py-3">
-                    <span>{s.summary.avgSplitStepDeltaMs}ms</span>
+                    <span>{s.summary.totalSteps && s.summary.avgSplitStepDeltaMs != null ? `${s.summary.avgSplitStepDeltaMs}ms` : "—"}</span>
                     <span className="mx-1 text-slate-600">/</span>
                     <span
                       className={
-                        s.summary.maxAnkleRollDeg >= 16 ? "text-rose-400" : "text-slate-300"
+                        s.summary.maxAnkleRollDeg >= ANKLE_INVERSION_WARN_DEG ? "text-rose-400" : "text-slate-300"
                       }
                     >
-                      {s.summary.maxAnkleRollDeg}°
+                      {s.summary.totalSteps ? `${s.summary.maxAnkleRollDeg}°` : "—"}
                     </span>
                   </td>
                   <td className="px-3 py-3">

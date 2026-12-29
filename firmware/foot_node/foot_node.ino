@@ -2,6 +2,7 @@
 #include <Wire.h>
 #include <WiFi.h>
 #include <esp_now.h>
+#include <esp_timer.h>
 #include <esp_wifi.h>
 #include <limits.h>
 #include <string.h>
@@ -326,6 +327,7 @@ static void handlePendingSync() {
   if (hasBeacon) {
     int64_t rawOffsetUs = (int64_t)beacon.receiverUs - (int64_t)localUs;
     if (!gHasClockSync || beacon.resetEpoch != gLastEpoch) {
+      gBatchIndex = 0;  // never mix timestamps from different clock epochs
       gClockOffsetUs = rawOffsetUs;
       gLastEpoch = beacon.resetEpoch;
       gHasClockSync = true;
@@ -340,13 +342,7 @@ static void handlePendingSync() {
   }
 }
 
-#if ESP_ARDUINO_VERSION_MAJOR >= 3
-static void onEspNowRecv(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
-  (void)info;
-#else
-static void onEspNowRecv(const uint8_t* macAddr, const uint8_t* data, int len) {
-  (void)macAddr;
-#endif
+static void receiveBeacon(const uint8_t* data, int len) {
   if (len != (int)sizeof(SyncBeaconPacket) || data == nullptr) {
     return;
   }
@@ -357,7 +353,7 @@ static void onEspNowRecv(const uint8_t* macAddr, const uint8_t* data, int len) {
     return;
   }
 
-  uint64_t rxLocalUs = (uint64_t)micros();
+  uint64_t rxLocalUs = (uint64_t)esp_timer_get_time();
   portENTER_CRITICAL(&gSyncMux);
   gPendingBeacon = beacon;
   gPendingBeaconLocalUs = rxLocalUs;
@@ -368,13 +364,7 @@ static void onEspNowRecv(const uint8_t* macAddr, const uint8_t* data, int len) {
   portEXIT_CRITICAL(&gSyncMux);
 }
 
-#if defined(ESP_ARDUINO_VERSION) && ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3, 3, 0)
-static void onEspNowSent(const wifi_tx_info_t* txInfo, esp_now_send_status_t status) {
-  (void)txInfo;
-#else
-static void onEspNowSent(const uint8_t* macAddr, esp_now_send_status_t status) {
-  (void)macAddr;
-#endif
+static void recordSendResult(esp_now_send_status_t status) {
   if (status == ESP_NOW_SEND_SUCCESS) {
     gTxOkCount++;
   } else {
@@ -401,8 +391,23 @@ static bool initEspNow() {
     return false;
   }
 
-  esp_now_register_recv_cb(onEspNowRecv);
-  esp_now_register_send_cb(onEspNowSent);
+  // Keep SDK-specific signatures out of Arduino's generated prototypes.
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  using Sender = esp_now_recv_info_t;
+#else
+  using Sender = uint8_t;
+#endif
+#if defined(ESP_ARDUINO_VERSION) && ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3, 3, 0)
+  using TxInfo = wifi_tx_info_t;
+#else
+  using TxInfo = uint8_t;
+#endif
+  esp_now_register_recv_cb([](const Sender*, const uint8_t* data, int len) {
+    receiveBeacon(data, len);
+  });
+  esp_now_register_send_cb([](const TxInfo*, esp_now_send_status_t status) {
+    recordSendResult(status);
+  });
 
   esp_now_peer_info_t peerInfo;
   memset(&peerInfo, 0, sizeof(peerInfo));
@@ -459,7 +464,9 @@ void loop() {
   handlePendingSync();
   serviceLed();
 
-  uint32_t nowUs = micros();
+  // Keep the full monotonic clock for sync; only scheduling uses wrap-safe low bits.
+  const int64_t sampleUs = esp_timer_get_time();
+  const uint32_t nowUs = (uint32_t)sampleUs;
   if ((int32_t)(nowUs - gNextSampleUs) < 0) {
     return;
   }
@@ -467,6 +474,7 @@ void loop() {
   // Advance target sample time; resync if severely delayed (>50ms)
   gNextSampleUs += SAMPLE_INTERVAL_US;
   if ((int32_t)(nowUs - gNextSampleUs) > (int32_t)(SAMPLE_INTERVAL_US * 5)) {
+    gBatchIndex = 0;
     gNextSampleUs = nowUs + SAMPLE_INTERVAL_US;
   }
 
@@ -482,6 +490,7 @@ void loop() {
 
   ImuSampleRaw rawSample;
   if (!mpuReadRaw(rawSample)) {
+    gBatchIndex = 0;  // the next sample is no longer contiguous
     return;
   }
 
@@ -539,7 +548,7 @@ void loop() {
   sample.gz = clampInt16((int32_t)sample.gz - (int32_t)lroundf(gGyroBiasZ));
 
   if (gBatchIndex == 0) {
-    int64_t syncUs = (int64_t)nowUs + gClockOffsetUs;
+    int64_t syncUs = sampleUs + gClockOffsetUs;
     gBatch.firstTimestampMs = (syncUs > 0) ? (uint32_t)(syncUs / 1000LL) : 0U;
   }
 

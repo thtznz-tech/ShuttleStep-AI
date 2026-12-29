@@ -29,19 +29,40 @@ function round1(v: number): number {
   return Math.round(v * 10) / 10;
 }
 
+// Unknown timing is distinct from equal landing times (0 ms).
+function meanDelta(events: FootworkEvent[]): number | null {
+  const values = events.map((e) => e.splitStepDeltaMs)
+    .filter((ms): ms is number => ms != null && Number.isFinite(ms));
+  return values.length ? avg(values) : null;
+}
+
+function roundedDelta(ms: number | null): number | null {
+  return ms == null ? null : round1(ms);
+}
+
 export function computeSessionSummary(
-  events: FootworkEvent[],
+  recordedEvents: FootworkEvent[],
   durationSec: number,
   drillContext: DrillContext,
   handedness: Handedness,
   classifierMode: ClassifierMode
 ): SessionBiomechanicalSummary {
+  // Keep partial detections in the timeline, never score imputed bilateral data.
+  const events = recordedEvents.filter((event): event is FootworkEvent & {
+    footworkClass: FootworkClass;
+    leftPeakG: number;
+    rightPeakG: number;
+  } => event.bilateralAvailable !== false && event.footworkClass != null &&
+    event.leftPeakG != null && event.rightPeakG != null)
+    .map((e) => e.splitStepDeltaMs == null && e.flags.includes("late_split_step")
+      ? { ...e, flags: e.flags.filter((flag) => flag !== "late_split_step") }
+      : e);
   const safeDuration = Math.max(1, round1(durationSec));
 
   const distribution = Object.fromEntries(
     FOOTWORK_CLASSES.map((cls) => [
       cls,
-      { count: 0, ratioPct: 0, avgPeakG: 0, avgAnkleRollDeg: 0, avgDeltaTMs: 0 },
+      { count: 0, ratioPct: 0, avgPeakG: 0, avgAnkleRollDeg: 0, avgDeltaTMs: null },
     ])
   ) as Record<FootworkClass, ClassDistribution>;
 
@@ -54,13 +75,13 @@ export function computeSessionSummary(
       classifierMode,
       overallScore: 0,
       radar: {
-        splitSync: 0,
+        splitSync: null,
         impactAbsorption: 0,
         ankleStability: 0,
         cadenceRhythm: 0,
         bilateralSymmetry: 0,
       },
-      avgSplitStepDeltaMs: 0,
+      avgSplitStepDeltaMs: null,
       avgBrakingPeakG: 0,
       maxBrakingPeakG: 0,
       maxAnkleRollDeg: 0,
@@ -73,9 +94,9 @@ export function computeSessionSummary(
       fatigue: {
         firstHalfCount: 0,
         secondHalfCount: 0,
-        firstHalfSplitDeltaMs: 0,
-        secondHalfSplitDeltaMs: 0,
-        splitDeltaDecayPct: 0,
+        firstHalfSplitDeltaMs: null,
+        secondHalfSplitDeltaMs: null,
+        splitDeltaDecayPct: null,
         firstHalfPeakG: 0,
         secondHalfPeakG: 0,
         firstHalfAnkleRollDeg: 0,
@@ -95,13 +116,12 @@ export function computeSessionSummary(
       ratioPct: round1((group.length / events.length) * 100),
       avgPeakG: round1(avg(group.map((g) => g.brakingPeakG))),
       avgAnkleRollDeg: round1(avg(group.map((g) => g.ankleRollPeakDeg))),
-      avgDeltaTMs: round1(avg(group.map((g) => g.splitStepDeltaMs))),
+      avgDeltaTMs: roundedDelta(meanDelta(group)),
     };
   }
 
   const splitEvents = events.filter((e) => e.footworkClass === "split_step");
-  const splitSource = splitEvents.length > 0 ? splitEvents : events;
-  const avgSplitStepDeltaMs = round1(avg(splitSource.map((e) => e.splitStepDeltaMs)));
+  const avgSplitStepDeltaMs = roundedDelta(meanDelta(splitEvents));
 
   const lungeEvents = events.filter((e) => e.footworkClass === "lunge");
   const impactSource = lungeEvents.length > 0 ? lungeEvents : events;
@@ -133,7 +153,7 @@ export function computeSessionSummary(
   const cv = stdInt / meanInt;
 
   const radar: RadarScores = {
-    splitSync: clampScore(100 - Math.max(0, avgSplitStepDeltaMs - 14) * 1.45),
+    splitSync: avgSplitStepDeltaMs == null ? null : clampScore(100 - Math.max(0, avgSplitStepDeltaMs - 14) * 1.45),
     impactAbsorption: clampScore(100 - Math.max(0, avgBrakingPeakG - 5.0) * 11.5),
     ankleStability: clampScore(
       100 -
@@ -144,12 +164,12 @@ export function computeSessionSummary(
     bilateralSymmetry: clampScore(100 - Math.max(0, asymmetryPct - 6) * 2.2),
   };
 
+  const otherAxes = radar.impactAbsorption * 0.2 +
+    radar.ankleStability * 0.25 +
+    radar.cadenceRhythm * 0.15 +
+    radar.bilateralSymmetry * 0.15;
   const overallScore = Math.round(
-    radar.splitSync * 0.25 +
-      radar.impactAbsorption * 0.2 +
-      radar.ankleStability * 0.25 +
-      radar.cadenceRhythm * 0.15 +
-      radar.bilateralSymmetry * 0.15
+    radar.splitSync == null ? otherAxes / 0.75 : radar.splitSync * 0.25 + otherAxes
   );
 
   // First-half vs second-half fatigue decay
@@ -159,13 +179,11 @@ export function computeSessionSummary(
 
   const firstSplits = firstHalf.filter((e) => e.footworkClass === "split_step");
   const secondSplits = secondHalf.filter((e) => e.footworkClass === "split_step");
-  const firstSplit = avg((firstSplits.length > 0 ? firstSplits : firstHalf).map((e) => e.splitStepDeltaMs));
-  const secondSplit =
-    secondHalf.length > 0
-      ? avg((secondSplits.length > 0 ? secondSplits : secondHalf).map((e) => e.splitStepDeltaMs))
-      : firstSplit;
-  const splitDeltaDecayPct =
-    firstSplit > 1 ? round1(((secondSplit - firstSplit) / firstSplit) * 100) : 0;
+  const firstSplit = meanDelta(firstSplits);
+  const secondSplit = meanDelta(secondSplits);
+  const splitDeltaDecayPct = firstSplit != null && firstSplit > 1 && secondSplit != null
+    ? round1(((secondSplit - firstSplit) / firstSplit) * 100)
+    : null;
 
   const firstPeakG = avg(firstHalf.map((e) => e.brakingPeakG));
   const secondPeakG = secondHalf.length > 0 ? avg(secondHalf.map((e) => e.brakingPeakG)) : firstPeakG;
@@ -177,18 +195,18 @@ export function computeSessionSummary(
   const fatigue: FatigueComparison = {
     firstHalfCount: firstHalf.length,
     secondHalfCount: secondHalf.length,
-    firstHalfSplitDeltaMs: round1(firstSplit),
-    secondHalfSplitDeltaMs: round1(secondSplit),
+    firstHalfSplitDeltaMs: roundedDelta(firstSplit),
+    secondHalfSplitDeltaMs: roundedDelta(secondSplit),
     splitDeltaDecayPct,
     firstHalfPeakG: round1(firstPeakG),
     secondHalfPeakG: round1(secondPeakG),
     firstHalfAnkleRollDeg: round1(firstRoll),
     secondHalfAnkleRollDeg: round1(secondRoll),
     ankleRollIncreaseDeg,
-    fatigueAlert: splitDeltaDecayPct >= 18 || ankleRollIncreaseDeg >= 3.0,
+    fatigueAlert: (splitDeltaDecayPct != null && splitDeltaDecayPct >= 18) || ankleRollIncreaseDeg >= 3.0,
   };
 
-  const t0 = events[0].tMs;
+  const t0 = recordedEvents[0].tMs;
   const anomalyEvents = events.filter((e) => e.flags.length > 0);
   const topAnomalies = anomalyEvents
     .sort((a, b) => b.flags.length * 10 + b.ankleRollPeakDeg - (a.flags.length * 10 + a.ankleRollPeakDeg))
@@ -206,7 +224,8 @@ export function computeSessionSummary(
       note: e.flags.map((f) => ANOMALY_LABELS[f].zh).join("、"),
     }));
 
-  const cleanEvents = events.filter((e) => e.flags.length === 0);
+  const cleanEvents = events.filter((e): e is typeof e & { splitStepDeltaMs: number } =>
+    e.flags.length === 0 && e.splitStepDeltaMs != null);
   const highlights = cleanEvents
     .sort((a, b) => a.ankleRollPeakDeg + a.splitStepDeltaMs * 0.2 - (b.ankleRollPeakDeg + b.splitStepDeltaMs * 0.2))
     .slice(0, 3)
@@ -247,7 +266,7 @@ export function generateOfflineRuleCoachReport(
   previousSummary?: {
     sessionTitle: string;
     overallScore: number;
-    avgSplitStepDeltaMs: number;
+    avgSplitStepDeltaMs: number | null;
     maxAnkleRollDeg: number;
     asymmetryPct: number;
   }
@@ -256,7 +275,7 @@ export function generateOfflineRuleCoachReport(
   const weaknesses: CoachReport["weaknesses"] = [];
   const drillPlans: CoachReport["drillPlans"] = [];
 
-  if (summary.radar.splitSync >= 75) {
+  if (summary.radar.splitSync != null && summary.radar.splitSync >= 75) {
     strengths.push({
       title: "啟動步雙腳同步性佳",
       evidence: `平均雙腳啟動時差 Δt 為 ${summary.avgSplitStepDeltaMs} ms（啟動評分 ${summary.radar.splitSync}）。`,
@@ -285,7 +304,7 @@ export function generateOfflineRuleCoachReport(
     });
   }
 
-  if (summary.avgSplitStepDeltaMs > 32) {
+  if (summary.avgSplitStepDeltaMs != null && summary.avgSplitStepDeltaMs > 32) {
     weaknesses.push({
       title: "啟動步雙腳落地不同步（偏慢）",
       severity: summary.avgSplitStepDeltaMs > 50 ? "high" : "medium",
@@ -318,16 +337,18 @@ export function generateOfflineRuleCoachReport(
   }
 
   if (summary.fatigue.fatigueAlert) {
+    const decay = summary.fatigue.splitDeltaDecayPct;
+    const timing = decay == null ? "" : `後半段啟動 Δt 變化 ${decay > 0 ? "+" : ""}${decay}%，`;
     weaknesses.push({
-      title: "後半段出現明顯疲勞衰退",
+      title: "前後半段動作指標出現變化",
       severity: "medium",
-      injuryRisk: "肌力衰退時啟動步變慢且翻轉角升高，是最常發生扭傷的時段。",
-      rootCause: "下肢離心煞車耐力不足或高強度回合間恢復節奏過短。",
-      evidence: `後半段啟動 Δt 變化 ${summary.fatigue.splitDeltaDecayPct > 0 ? "+" : ""}${summary.fatigue.splitDeltaDecayPct}%，腳踝翻轉增加 ${summary.fatigue.ankleRollIncreaseDeg > 0 ? "+" : ""}${summary.fatigue.ankleRollIncreaseDeg}°。`,
+      injuryRisk: "請回看前後半段的落地姿勢，單靠這些變化無法判定受傷風險。",
+      rootCause: "可核對兩段練習的步伐組成及強度是否相近。",
+      evidence: `${timing}腳踝翻轉角變化 ${summary.fatigue.ankleRollIncreaseDeg > 0 ? "+" : ""}${summary.fatigue.ankleRollIncreaseDeg}°。`,
     });
     drillPlans.push({
       name: "間歇米字步抗疲勞組（20s 快 / 15s 慢）",
-      target: "維持後半段 Δt 與腳踝穩定度衰退幅度 < 10%",
+      target: decay == null ? "維持後半段腳踝穩定度" : "維持後半段啟動同步與腳踝穩定度",
       setsReps: "4 組 × 3 回合",
       cue: "越累越要縮短最後一步步伐，用小碎步控制煞車。",
     });
@@ -360,7 +381,7 @@ export function generateOfflineRuleCoachReport(
       verdict: (a.flags.includes("high_ankle_roll") || a.flags.includes("low_jump_control")
         ? "risk"
         : "warn") as "risk" | "warn",
-      comment: `${a.note}（峰值 ${a.brakingPeakG}g / 翻轉 ${a.ankleRollPeakDeg}° / Δt ${a.splitStepDeltaMs}ms）`,
+      comment: `${a.note}（峰值 ${a.brakingPeakG}g / 翻轉 ${a.ankleRollPeakDeg}°${a.splitStepDeltaMs == null ? "" : ` / Δt ${a.splitStepDeltaMs}ms`}）`,
     })),
     ...summary.highlights.slice(0, 2).map((h) => ({
       eventIndex: h.index,
@@ -374,9 +395,11 @@ export function generateOfflineRuleCoachReport(
   let trendComparison: string | undefined;
   if (previousSummary) {
     const scoreDiff = summary.overallScore - previousSummary.overallScore;
-    const dtDiff = round1(summary.avgSplitStepDeltaMs - previousSummary.avgSplitStepDeltaMs);
+    const dtDiff = summary.avgSplitStepDeltaMs == null || previousSummary.avgSplitStepDeltaMs == null
+      ? null : round1(summary.avgSplitStepDeltaMs - previousSummary.avgSplitStepDeltaMs);
+    const timing = dtDiff == null ? "" : `、啟動 Δt ${dtDiff >= 0 ? "+" : ""}${dtDiff} ms`;
     const rollDiff = round1(summary.maxAnkleRollDeg - previousSummary.maxAnkleRollDeg);
-    trendComparison = `相較「${previousSummary.sessionTitle}」：綜合評分 ${scoreDiff >= 0 ? "+" : ""}${scoreDiff} 分、啟動 Δt ${dtDiff >= 0 ? "+" : ""}${dtDiff} ms、最大翻轉角 ${rollDiff >= 0 ? "+" : ""}${rollDiff}°。`;
+    trendComparison = `相較「${previousSummary.sessionTitle}」：綜合評分 ${scoreDiff >= 0 ? "+" : ""}${scoreDiff} 分${timing}、最大翻轉角 ${rollDiff >= 0 ? "+" : ""}${rollDiff}°。`;
   }
 
   const level =

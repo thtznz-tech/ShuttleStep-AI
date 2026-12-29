@@ -83,6 +83,18 @@ describe("physics classifier, simulator & custom ML validation", () => {
     analyzer.setCustomModel(parsed.model);
     analyzer.setMode("custom_ml");
     expect(analyzer.getMode()).toBe("custom_ml");
+
+    const sim = generateSimulatedSession("balanced_six_point", "left", undefined, "custom_ml", parsed.model);
+    expect(sim.classifierMode).toBe("custom_ml");
+    expect(sim.events.length).toBeGreaterThan(0);
+    for (const event of sim.events) {
+      expect(event.classifierSource).toBe("custom_ml");
+      expect(event.footworkClass).toBe(predictWithCustomModel(parsed.model, event.features).footworkClass);
+    }
+    const fallback = generateSimulatedSession("balanced_six_point", "left", undefined, "custom_ml");
+    expect(fallback.classifierMode).toBe("physics");
+    expect(fallback.events.every((event) => event.classifierSource === "physics")).toBe(true);
+    expect(fallback.events.map((e) => e.footworkClass)).not.toEqual(sim.events.map((e) => e.footworkClass));
   });
 
   it("rejects malformed or wrong-dimension custom ML model JSON with clear Traditional Chinese errors", () => {

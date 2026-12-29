@@ -19,7 +19,9 @@ import {
   type Handedness,
   type ImuSample,
   type LabeledSample,
+  type LiveFootworkEvent,
   type ReceiverStatus,
+  type TimingQuality,
   type StoredMLModelRecord,
   type TrainingSession,
 } from "@/types/badminton";
@@ -29,7 +31,7 @@ import {
   createDefaultCalibration,
   processFootSample,
 } from "@/lib/biomechanics/orientation";
-import { DualFootStreamAligner, parseSerialLine } from "@/lib/biomechanics/protocol";
+import { DualFootStreamAligner, parseSerialLine, receiverTimingQuality } from "@/lib/biomechanics/protocol";
 import { computeSessionSummary } from "@/lib/biomechanics/sessionMetrics";
 import {
   SIMULATION_SCENARIOS,
@@ -37,6 +39,7 @@ import {
   generateSimulatedSession,
   type SimulationScenario,
 } from "@/lib/biomechanics/simulator";
+import { validateCustomModel } from "@/lib/biomechanics/mlClassifier";
 import { FootworkAnalyzer } from "@/lib/biomechanics/stepDetector";
 import {
   WebSerialClient,
@@ -53,6 +56,7 @@ import {
   saveLabeledSample,
   saveMLModel,
   saveSession,
+  saveSessionReport,
 } from "@/lib/storage/indexedDb";
 import { CoachReportView } from "@/components/CoachReportView";
 import { HardwareGuideView } from "@/components/HardwareGuideView";
@@ -67,6 +71,33 @@ import { TopControlBar, type ConnectionSource } from "@/components/TopControlBar
 
 type TabId = "live" | "report" | "ml" | "history" | "hardware";
 
+interface Recording {
+  startedAt: number;
+  events: FootworkEvent[];
+  drillContext: DrillContext;
+  handedness: Handedness;
+  classifierMode: ClassifierMode;
+  modelId?: string;
+  customModelName?: string;
+}
+
+const initialKpis = {
+  steps: 0,
+  lastDeltaTMs: null as number | null,
+  maxPeakG: 0,
+  maxRollDeg: 0,
+};
+
+function mergeSaved<T extends { id: string }>(current: T[], saved: T[]) {
+  if (!current.length) return saved;
+  const ids = new Set(current.map((record) => record.id));
+  return [...current, ...saved.filter((record) => !ids.has(record.id))];
+}
+
+function newSessionId() {
+  return `sess_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
 const TABS: Array<{ id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: "live", label: "即時訓練監測", icon: Activity },
   { id: "report", label: "AI 教練報告", icon: Sparkles },
@@ -80,7 +111,10 @@ export default function HomePage() {
   const [connectionSource, setConnectionSource] = useState<ConnectionSource>("none");
   const [webSerialSupported, setWebSerialSupported] = useState(true);
   const [receiverStatus, setReceiverStatus] = useState<ReceiverStatus | null>(null);
+  const statusRef = useRef<ReceiverStatus | null>(null);
+  const [timingQuality, setTimingQuality] = useState<TimingQuality>("unknown");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [storageError, setStorageError] = useState<string | null>(null);
 
   const [drillContext, setDrillContext] = useState<DrillContext>("front_net");
   const [handedness, setHandedness] = useState<Handedness>("right");
@@ -96,13 +130,10 @@ export default function HomePage() {
 
   const [isRecording, setIsRecording] = useState(false);
   const [recordElapsedSec, setRecordElapsedSec] = useState(0);
-  const [liveEvents, setLiveEvents] = useState<FootworkEvent[]>([]);
-  const [liveKpis, setLiveKpis] = useState({
-    steps: 0,
-    lastDeltaTMs: 0,
-    maxPeakG: 0,
-    maxRollDeg: 0,
-  });
+  const [liveEvents, setLiveEvents] = useState<LiveFootworkEvent[]>([]);
+  const [participantId, setParticipantId] = useState("");
+  const captureRef = useRef<Pick<LiveFootworkEvent, "source" | "sessionId"> | null>(null);
+  const [liveKpis, setLiveKpis] = useState(initialKpis);
   const [sensorDiagnostics, setSensorDiagnostics] = useState<{
     left: FootSensorDiagnostics | null;
     right: FootSensorDiagnostics | null;
@@ -113,11 +144,14 @@ export default function HomePage() {
   const [labeledSamples, setLabeledSamples] = useState<LabeledSample[]>([]);
   const [mlModels, setMlModels] = useState<StoredMLModelRecord[]>([]);
   const [activeModelId, setActiveModelId] = useState<string | null>(null);
+  const activeModel =
+    mlModels.find((m) => m.id === activeModelId) ?? (isRecording ? null : mlModels[0] ?? null);
 
   // Real-time high-frequency refs (zero React re-renders per 100Hz IMU packet)
   const bufferRef = useRef(createTelemetryBuffer(240));
   const serialClientRef = useRef<WebSerialClient | null>(null);
   const alignerRef = useRef(new DualFootStreamAligner());
+  const lastArrival = useRef({ left: -Infinity, right: -Infinity });
   const leftAhrsRef = useRef(new MadgwickAHRS(0.12));
   const rightAhrsRef = useRef(new MadgwickAHRS(0.12));
   const analyzerRef = useRef(new FootworkAnalyzer("right"));
@@ -128,6 +162,7 @@ export default function HomePage() {
     right: FootSensorDiagnostics | null;
   }>({ left: null, right: null });
 
+  const calibrationTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const isCalibratingRef = useRef(false);
   const hasManualCalRef = useRef(false);
   const autoTaredLeftRef = useRef(false);
@@ -136,12 +171,11 @@ export default function HomePage() {
   const autoTareRightBufRef = useRef<ImuSample[]>([]);
   const calLeftBufRef = useRef<ImuSample[]>([]);
   const calRightBufRef = useRef<ImuSample[]>([]);
-  const isRecordingRef = useRef(false);
-  const recordedEventsRef = useRef<FootworkEvent[]>([]);
-  const recordStartedAtRef = useRef<number>(0);
+  const recordingRef = useRef<Recording | null>(null);
 
   // Load persisted IndexedDB data on mount
   useEffect(() => {
+    let cancelled = false;
     setWebSerialSupported(isWebSerialSupported());
     void (async () => {
       try {
@@ -150,37 +184,39 @@ export default function HomePage() {
           listLabeledSamples(),
           listMLModels(),
         ]);
-        setSessions(savedSessions);
-        if (savedSessions[0]) setActiveSessionId(savedSessions[0].id);
-        setLabeledSamples(savedSamples);
-        setMlModels(savedModels);
-        if (savedModels[0]) {
-          setActiveModelId(savedModels[0].id);
-          analyzerRef.current.setCustomModel(savedModels[0].model);
+        if (cancelled) return;
+        setSessions((current) => mergeSaved(current, savedSessions));
+        setActiveSessionId((id) => id ?? savedSessions[0]?.id ?? null);
+        setLabeledSamples((current) => mergeSaved(current, savedSamples));
+        const validModels = savedModels.filter((record) => validateCustomModel(record.model).ok);
+        if (validModels.length < savedModels.length) {
+          setErrorMessage("已略過驗證失敗的舊模型，請重新訓練後匯入。");
         }
+        setMlModels((current) => mergeSaved(current, validModels));
+        if (!recordingRef.current) setActiveModelId((id) => id ?? validModels[0]?.id ?? null);
       } catch {
-        // Ignore IndexedDB unavailability in restricted environments
+        if (!cancelled) setStorageError("無法讀取本機資料庫，請檢查瀏覽器的儲存權限。");
       }
     })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Sync handedness & classifier settings into analyzer
   useEffect(() => {
+    if (recordingRef.current) return;
     analyzerRef.current.setHandedness(handedness);
-  }, [handedness]);
-
-  useEffect(() => {
-    const modelRecord =
-      mlModels.find((m) => m.id === activeModelId) ?? mlModels[0] ?? null;
-    analyzerRef.current.setCustomModel(modelRecord?.model ?? null);
+    analyzerRef.current.setCustomModel(activeModel?.model ?? null);
     analyzerRef.current.setMode(classifierMode);
-  }, [classifierMode, mlModels, activeModelId]);
+  }, [classifierMode, activeModel, handedness, isRecording]);
 
   // Recording elapsed timer
   useEffect(() => {
     if (!isRecording) return;
     const t = setInterval(() => {
-      setRecordElapsedSec((Date.now() - recordStartedAtRef.current) / 1000);
+      const recording = recordingRef.current;
+      if (recording) setRecordElapsedSec((Date.now() - recording.startedAt) / 1000);
     }, 200);
     return () => clearInterval(t);
   }, [isRecording]);
@@ -192,6 +228,16 @@ export default function HomePage() {
       return;
     }
     const t = setInterval(() => {
+      if (connectionSource === "usb") {
+        // Sensor clocks can both stop while the USB connection stays open.
+        const now = performance.now();
+        setTimingQuality(receiverTimingQuality(statusRef.current, now));
+        const left = now - lastArrival.current.left <= 1500;
+        const right = now - lastArrival.current.right <= 1500;
+        setSingleFootWarning(left
+          ? (right ? "none" : "right_missing")
+          : (right ? "left_missing" : "both_missing"));
+      }
       setSensorDiagnostics({
         left: latestDiagRef.current.left,
         right: latestDiagRef.current.right,
@@ -199,6 +245,21 @@ export default function HomePage() {
     }, 180);
     return () => clearInterval(t);
   }, [connectionSource]);
+
+  const handleEvent = useCallback((evt: FootworkEvent) => {
+    recordingRef.current?.events.push(evt);
+    const capture = captureRef.current;
+    if (capture) {
+      const liveEvent = { ...evt, ...capture };
+      setLiveEvents((prev) => [...prev.slice(-49), liveEvent]);
+    }
+    setLiveKpis((prev) => ({
+      steps: prev.steps + 1,
+      lastDeltaTMs: evt.bilateralAvailable === false ? null : evt.splitStepDeltaMs,
+      maxPeakG: Math.max(prev.maxPeakG, evt.brakingPeakG),
+      maxRollDeg: Math.max(prev.maxRollDeg, evt.ankleRollPeakDeg),
+    }));
+  }, []);
 
   const handleIncomingSample = useCallback((raw: ImuSample) => {
     if (isCalibratingRef.current) {
@@ -280,20 +341,53 @@ export default function HomePage() {
     if (raw.foot === "left") latestDiagRef.current.left = diag;
     else latestDiagRef.current.right = diag;
 
+    if (captureRef.current?.source === "usb") {
+      analyzerRef.current.setTimingQuality(receiverTimingQuality(statusRef.current, performance.now()));
+    }
     const evt = analyzerRef.current.pushSample(calSample);
-    if (evt) {
-      if (isRecordingRef.current) {
-        recordedEventsRef.current.push(evt);
-      }
-      setLiveEvents((prev) => [...prev.slice(-49), evt]);
-      setLiveKpis((prev) => ({
-        steps: prev.steps + 1,
-        lastDeltaTMs: evt.splitStepDeltaMs,
-        maxPeakG: Math.max(prev.maxPeakG, evt.brakingPeakG),
-        maxRollDeg: Math.max(prev.maxRollDeg, evt.ankleRollPeakDeg),
-      }));
+    if (evt) handleEvent(evt);
+  }, [handleEvent]);
+
+  const persistNewSession = useCallback(async (session: TrainingSession) => {
+    setSessions((prev) => [session, ...prev]);
+    setActiveSessionId(session.id);
+    try {
+      await saveSession(session);
+    } catch {
+      setStorageError("場次只保留在目前分頁，請在重新整理前匯出 JSON。");
     }
   }, []);
+
+  const finishRecording = useCallback(() => {
+    const capture = captureRef.current;
+    const recording = recordingRef.current;
+    if (!capture || !recording) return;
+    for (const raw of alignerRef.current.flush()) handleIncomingSample(raw);
+    const flushed = analyzerRef.current.flush();
+    if (flushed) handleEvent(flushed);
+    recordingRef.current = null;
+    setIsRecording(false);
+    analyzerRef.current.reset();
+    captureRef.current = { ...capture, sessionId: newSessionId() };
+
+    const { events, startedAt, drillContext, handedness, classifierMode, customModelName } = recording;
+    const durationSec = Math.max(1, (Date.now() - startedAt) / 1000);
+    const summary = computeSessionSummary(events, durationSec, drillContext, handedness, classifierMode);
+    void persistNewSession({
+      id: capture.sessionId,
+      title: `${DRILL_LABELS[drillContext].zh} ${new Date().toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" })}`,
+      recordedAt: new Date().toISOString(),
+      source: capture.source,
+      drillContext,
+      handedness,
+      classifierMode,
+      customModelName,
+      durationSec,
+      events,
+      summary,
+    });
+    setActiveTab("report");
+  }, [handleEvent, handleIncomingSample, persistNewSession]);
 
   const stopSimulator = useCallback(() => {
     if (simTimerRef.current) {
@@ -302,29 +396,43 @@ export default function HomePage() {
     }
   }, []);
 
-  const handleDisconnect = useCallback(async () => {
+  const handleDisconnect = useCallback(() => {
     stopSimulator();
-    if (serialClientRef.current) {
-      await serialClientRef.current.disconnect();
-      serialClientRef.current = null;
-    }
-    isRecordingRef.current = false;
-    setIsRecording(false);
+    const client = serialClientRef.current;
+    serialClientRef.current = null;
+    finishRecording();
+    captureRef.current = null;
+    if (calibrationTimerRef.current) clearInterval(calibrationTimerRef.current);
+    isCalibratingRef.current = false;
+    setIsCalibrating(false);
     setConnectionSource("none");
     setSingleFootWarning("none");
-  }, [stopSimulator]);
+    statusRef.current = null;
+    setTimingQuality("unknown");
+    setReceiverStatus(null);
+    void client?.disconnect();
+  }, [finishRecording, stopSimulator]);
 
   useEffect(() => {
     return () => {
       stopSimulator();
-      void serialClientRef.current?.disconnect();
+      if (calibrationTimerRef.current) clearInterval(calibrationTimerRef.current);
+      const client = serialClientRef.current;
+      serialClientRef.current = null;
+      void client?.disconnect();
     };
   }, [stopSimulator]);
 
   const handleConnectUsb = async () => {
+    if (serialClientRef.current || captureRef.current) return;
     setErrorMessage(null);
     stopSimulator();
+    lastArrival.current = { left: -Infinity, right: -Infinity };
     const client = new WebSerialClient();
+    serialClientRef.current = client;
+    calibrationRef.current = createDefaultCalibration();
+    setCalibration(calibrationRef.current);
+    captureRef.current = { source: "usb", sessionId: newSessionId() };
     alignerRef.current.reset();
     leftAhrsRef.current.reset();
     rightAhrsRef.current.reset();
@@ -336,50 +444,52 @@ export default function HomePage() {
     autoTareRightBufRef.current = [];
     latestDiagRef.current = { left: null, right: null };
     setLiveEvents([]);
-    setLiveKpis({ steps: 0, lastDeltaTMs: 0, maxPeakG: 0, maxRollDeg: 0 });
+    setLiveKpis(initialKpis);
+    bufferRef.current = createTelemetryBuffer(240);
 
     try {
       await client.connect({
         onLine: (line) => {
+          if (serialClientRef.current !== client) return;
           const parsed = parseSerialLine(line);
           if (parsed.kind === "batch") {
             const ordered = alignerRef.current.pushBatch(parsed);
+            lastArrival.current[parsed.foot] = performance.now();
             for (const s of ordered) handleIncomingSample(s);
-            const lastT = ordered[ordered.length - 1]?.tMs ?? 0;
-            const health = alignerRef.current.getHealth(lastT);
-            setSingleFootWarning(health.singleFootWarning);
           } else if (parsed.kind === "status") {
-            setReceiverStatus({
-              uptimeMs: parsed.uptimeMs,
-              leftHz: parsed.leftHz,
-              rightHz: parsed.rightHz,
-              leftLoss: parsed.leftLoss,
-              rightLoss: parsed.rightLoss,
-              rxMac: parsed.rxMac,
-              lastUpdatedAt: Date.now(),
-            });
+            const now = performance.now();
+            const status = { ...parsed, lastUpdatedAt: now };
+            statusRef.current = status;
+            setReceiverStatus(status);
+            analyzerRef.current.setTimingQuality(receiverTimingQuality(status, now));
           }
         },
-        onError: (msg) => setErrorMessage(`USB 連線警告：${msg}`),
+        onError: (msg) => {
+          if (serialClientRef.current === client) setErrorMessage(`USB 連線警告：${msg}`);
+        },
         onDisconnect: () => {
-          setConnectionSource("none");
-          setSingleFootWarning("none");
+          if (serialClientRef.current === client) handleDisconnect();
         },
       });
-      serialClientRef.current = client;
+      if (serialClientRef.current !== client) {
+        await client.disconnect();
+        return;
+      }
       setConnectionSource("usb");
     } catch (err) {
+      if (serialClientRef.current !== client) return;
+      handleDisconnect();
       const msg = err instanceof Error ? err.message : "無法連接 USB 接收器";
       setErrorMessage(msg);
-      setConnectionSource("none");
     }
   };
 
   const handleStartSimulator = (scenario: SimulationScenario) => {
+    if (serialClientRef.current || captureRef.current) return;
     setErrorMessage(null);
-    void serialClientRef.current?.disconnect();
     stopSimulator();
 
+    captureRef.current = { source: "simulator", sessionId: newSessionId() };
     const { leftRaw, rightRaw } = generateScenarioRawSamples(scenario, handedness);
     const cal = calibrateNeutralStance(
       leftRaw.slice(0, 50),
@@ -395,7 +505,8 @@ export default function HomePage() {
     analyzerRef.current.reset();
     latestDiagRef.current = { left: null, right: null };
     setLiveEvents([]);
-    setLiveKpis({ steps: 0, lastDeltaTMs: 0, maxPeakG: 0, maxRollDeg: 0 });
+    setLiveKpis(initialKpis);
+    bufferRef.current = createTelemetryBuffer(240);
     setConnectionSource("simulator");
     setSingleFootWarning("none");
 
@@ -419,7 +530,7 @@ export default function HomePage() {
   };
 
   const handleStartCalibration = () => {
-    if (connectionSource === "none") return;
+    if (connectionSource === "none" || recordingRef.current || isCalibratingRef.current) return;
     isCalibratingRef.current = true;
     calLeftBufRef.current = [];
     calRightBufRef.current = [];
@@ -431,11 +542,11 @@ export default function HomePage() {
     }
 
     const started = Date.now();
-    const timer = setInterval(() => {
+    calibrationTimerRef.current = setInterval(() => {
       const pct = Math.min(100, ((Date.now() - started) / 2000) * 100);
       setCalibrationProgressPct(pct);
       if (pct >= 100) {
-        clearInterval(timer);
+        if (calibrationTimerRef.current) clearInterval(calibrationTimerRef.current);
         isCalibratingRef.current = false;
         const nextCal = calibrateNeutralStance(
           calLeftBufRef.current,
@@ -448,7 +559,7 @@ export default function HomePage() {
         // Reset Yaw reference ("固定姿勢重置 Reset Reference") and clear stale pre-calibration peak noise
         leftAhrsRef.current.zeroYawReference();
         rightAhrsRef.current.zeroYawReference();
-        if (!isRecordingRef.current) {
+        if (!recordingRef.current) {
           setLiveKpis((prev) => ({
             ...prev,
             maxPeakG: 0,
@@ -460,83 +571,60 @@ export default function HomePage() {
     }, 100);
   };
 
-  const persistNewSession = async (session: TrainingSession) => {
-    setSessions((prev) => [session, ...prev]);
-    setActiveSessionId(session.id);
-    try {
-      await saveSession(session);
-    } catch {
-      // fallback in-memory if IndexedDB blocked
-    }
-  };
-
-  const handleToggleRecord = async () => {
-    if (!isRecording) {
-      recordedEventsRef.current = [];
-      recordStartedAtRef.current = Date.now();
-      setRecordElapsedSec(0);
-      isRecordingRef.current = true;
-      setIsRecording(true);
+  const handleToggleRecord = () => {
+    if (recordingRef.current) {
+      finishRecording();
       return;
     }
-
-    isRecordingRef.current = false;
-    setIsRecording(false);
-    const flushed = analyzerRef.current.flush();
-    if (flushed) recordedEventsRef.current.push(flushed);
-
-    const events = [...recordedEventsRef.current];
-    const durationSec = Math.max(1, (Date.now() - recordStartedAtRef.current) / 1000);
-    const activeModel =
-      mlModels.find((m) => m.id === activeModelId) ?? mlModels[0] ?? null;
-    const summary = computeSessionSummary(
-      events,
-      durationSec,
+    const capture = captureRef.current;
+    if (!capture || isCalibratingRef.current) return;
+    // Finish processing pre-recording samples before resetting the detector's event window.
+    for (const raw of alignerRef.current.flush()) handleIncomingSample(raw);
+    const analyzer = analyzerRef.current;
+    analyzer.reset();
+    analyzer.setHandedness(handedness);
+    analyzer.setCustomModel(activeModel?.model ?? null);
+    analyzer.setMode(classifierMode);
+    const mode = analyzer.getMode();
+    setActiveModelId(activeModel?.id ?? null);
+    captureRef.current = { ...capture, sessionId: newSessionId() };
+    recordingRef.current = {
+      startedAt: Date.now(),
+      events: [],
       drillContext,
       handedness,
-      classifierMode
-    );
-
-    const session: TrainingSession = {
-      id: `sess_${Date.now()}`,
-      title: `${DRILL_LABELS[drillContext].zh} ${new Date().toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" })}`,
-      recordedAt: new Date().toISOString(),
-      source: connectionSource === "usb" ? "usb" : "simulator",
-      drillContext,
-      handedness,
-      classifierMode,
-      customModelName: classifierMode === "custom_ml" ? activeModel?.name : undefined,
-      durationSec,
-      events,
-      summary,
+      classifierMode: mode,
+      modelId: activeModel?.id,
+      customModelName: mode === "custom_ml" ? activeModel?.name : undefined,
     };
-
-    await persistNewSession(session);
-    setActiveTab("report");
+    setLiveEvents([]);
+    setLiveKpis(initialKpis);
+    setRecordElapsedSec(0);
+    setIsRecording(true);
   };
 
   const handleQuickGenerateSession = async (scenario: SimulationScenario) => {
-    const sim = generateSimulatedSession(scenario, handedness);
+    const sim = generateSimulatedSession(
+      scenario, handedness, undefined, classifierMode, activeModel?.model
+    );
     const drill = SIMULATION_SCENARIOS[scenario].drill;
     const summary = computeSessionSummary(
       sim.events,
       sim.durationSec,
       drill,
       handedness,
-      classifierMode
+      sim.classifierMode
     );
-    const activeModel =
-      mlModels.find((m) => m.id === activeModelId) ?? mlModels[0] ?? null;
 
     const session: TrainingSession = {
-      id: `sess_${Date.now()}`,
+      id: newSessionId(),
       title: `模擬：${SIMULATION_SCENARIOS[scenario].zh}`,
       recordedAt: new Date().toISOString(),
       source: "simulator",
       drillContext: drill,
       handedness,
-      classifierMode,
-      customModelName: classifierMode === "custom_ml" ? activeModel?.name : undefined,
+      classifierMode: sim.classifierMode,
+      customModelName: sim.classifierMode === "custom_ml" ? activeModel?.name : undefined,
       durationSec: sim.durationSec,
       events: sim.events,
       summary,
@@ -547,6 +635,7 @@ export default function HomePage() {
   };
 
   const handleToggleClassifier = () => {
+    if (recordingRef.current) return;
     if (classifierMode === "physics") {
       if (mlModels.length === 0) {
         setErrorMessage(
@@ -562,35 +651,25 @@ export default function HomePage() {
   };
 
   const handleUpdateSessionReport = async (sessionId: string, report: CoachReport) => {
-    let updated: TrainingSession | null = null;
-    setSessions((prev) =>
-      prev.map((s) => {
-        if (s.id !== sessionId) return s;
-        updated = { ...s, coachReport: report };
-        return updated;
-      })
-    );
-    if (updated) {
-      try {
-        await saveSession(updated);
-      } catch {
-        // ignore
-      }
+    let saved = false;
+    try {
+      saved = await saveSessionReport(sessionId, report);
+    } catch {
+      setStorageError("教練報告未能寫入本機，請在重新整理前匯出 JSON。");
     }
+    setSessions((prev) => prev.map((s) =>
+      s.id === sessionId ? { ...s, coachReport: report } : s
+    ));
+    return saved;
   };
 
   const handleDeleteSession = async (id: string) => {
-    setSessions((prev) => {
-      const next = prev.filter((s) => s.id !== id);
-      if (activeSessionId === id) {
-        setActiveSessionId(next[0]?.id ?? null);
-      }
-      return next;
-    });
+    setSessions((prev) => prev.filter((s) => s.id !== id));
+    setActiveSessionId((current) => current === id ? null : current);
     try {
       await deleteSession(id);
     } catch {
-      // ignore
+      setStorageError("本機場次刪除失敗，重新整理後可能再次顯示。");
     }
   };
 
@@ -600,7 +679,7 @@ export default function HomePage() {
       try {
         await saveLabeledSample(s);
       } catch {
-        // ignore
+        setStorageError("標記樣本未能完整寫入本機，請在重新整理前匯出訓練集。");
       }
     }
   };
@@ -610,7 +689,7 @@ export default function HomePage() {
     try {
       await deleteLabeledSample(id);
     } catch {
-      // ignore
+      setStorageError("本機樣本刪除失敗，重新整理後可能再次顯示。");
     }
   };
 
@@ -619,40 +698,37 @@ export default function HomePage() {
     try {
       await clearLabeledSamples();
     } catch {
-      // ignore
+      setStorageError("本機樣本清空失敗，重新整理後可能再次顯示。");
     }
   };
 
   const handleImportModel = async (record: StoredMLModelRecord) => {
     setMlModels((prev) => [record, ...prev]);
-    setActiveModelId(record.id);
+    if (!recordingRef.current) setActiveModelId(record.id);
     try {
       await saveMLModel(record);
     } catch {
-      // ignore
+      setStorageError("模型只保留在目前分頁，重新整理後需要再次匯入。");
     }
   };
 
   const handleDeleteModel = async (id: string) => {
-    setMlModels((prev) => {
-      const next = prev.filter((m) => m.id !== id);
-      if (activeModelId === id) {
-        setActiveModelId(next[0]?.id ?? null);
-        if (next.length === 0) setClassifierMode("physics");
-      }
-      return next;
-    });
+    if (recordingRef.current?.modelId === id) return;
+    setMlModels((prev) => prev.filter((m) => m.id !== id));
+    if (activeModel?.id === id) {
+      const next = mlModels.find((m) => m.id !== id);
+      setActiveModelId(next?.id ?? null);
+      if (!next) setClassifierMode("physics");
+    }
     try {
       await deleteMLModel(id);
     } catch {
-      // ignore
+      setStorageError("本機模型刪除失敗，重新整理後可能再次顯示。");
     }
   };
 
   const activeSession =
     sessions.find((s) => s.id === activeSessionId) ?? sessions[0] ?? null;
-  const activeModel =
-    mlModels.find((m) => m.id === activeModelId) ?? mlModels[0] ?? null;
   const latestEvent =
     liveEvents.length > 0 ? liveEvents[liveEvents.length - 1] : null;
 
@@ -663,6 +739,7 @@ export default function HomePage() {
         receiverStatus={receiverStatus}
         classifierMode={classifierMode}
         activeModel={activeModel}
+        isRecording={isRecording}
         ecoMode={ecoMode}
         onToggleClassifier={handleToggleClassifier}
         onToggleEcoMode={() => setEcoMode((v) => !v)}
@@ -700,6 +777,11 @@ export default function HomePage() {
 
       {/* Main Content */}
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        {storageError && (
+          <div role="alert" className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+            {storageError}
+          </div>
+        )}
         <div role="tabpanel" aria-labelledby={`tab-${activeTab}`}>
           {activeTab === "live" && (
             <LiveMonitorView
@@ -715,6 +797,7 @@ export default function HomePage() {
               calibrationProgressPct={calibrationProgressPct}
               calibration={calibration}
               singleFootWarning={singleFootWarning}
+              timingQuality={timingQuality}
               liveEvents={liveEvents}
               liveKpis={liveKpis}
               sensorDiagnostics={sensorDiagnostics}
@@ -733,6 +816,7 @@ export default function HomePage() {
 
           {activeTab === "report" && (
             <CoachReportView
+              key={activeSession?.id}
               sessions={sessions}
               activeSession={activeSession}
               onSelectSession={setActiveSessionId}
@@ -744,16 +828,19 @@ export default function HomePage() {
             <MlStudioView
               labeledSamples={labeledSamples}
               mlModels={mlModels}
-              activeModelId={activeModelId}
+              activeModelId={activeModel?.id ?? null}
+              isRecording={isRecording}
               classifierMode={classifierMode}
               latestEvent={latestEvent}
+              participantId={participantId}
+              onParticipantIdChange={setParticipantId}
               onAddLabeledSamples={handleAddLabeledSamples}
               onDeleteLabeledSample={handleDeleteLabeledSample}
               onClearLabeledSamples={handleClearLabeledSamples}
               onImportModel={handleImportModel}
-              onActivateModel={(id) => setActiveModelId(id)}
+              onActivateModel={(id) => { if (!recordingRef.current) setActiveModelId(id); }}
               onDeleteModel={handleDeleteModel}
-              onSetClassifierMode={setClassifierMode}
+              onSetClassifierMode={(mode) => { if (!recordingRef.current) setClassifierMode(mode); }}
             />
           )}
 

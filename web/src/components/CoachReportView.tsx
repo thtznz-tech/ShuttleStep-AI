@@ -33,7 +33,7 @@ interface CoachReportViewProps {
   sessions: TrainingSession[];
   activeSession: TrainingSession | null;
   onSelectSession: (id: string) => void;
-  onUpdateSessionReport: (sessionId: string, report: CoachReport) => void;
+  onUpdateSessionReport: (sessionId: string, report: CoachReport) => Promise<boolean>;
 }
 
 export function CoachReportView({
@@ -63,10 +63,18 @@ export function CoachReportView({
   }
 
   const baselineSession = sessions.find(
-    (s) => s.id === baselineId && s.id !== activeSession.id
+    (s) => s.id === baselineId && s.id !== activeSession.id && s.summary.totalSteps > 0
   );
   const report = activeSession.coachReport;
   const summary = activeSession.summary;
+  const incompleteSteps = activeSession.events.filter((event) => event.bilateralAvailable === false).length;
+  const uncertainSteps = activeSession.events.filter((event) => event.unclassifiedReason === "uncertain").length;
+  const timedSplits = activeSession.events.filter((event) =>
+    event.footworkClass === "split_step" && event.bilateralAvailable !== false && event.splitStepDeltaMs != null
+  ).length;
+  const canScore = summary.totalSteps > 0;
+  const decay = summary.fatigue.splitDeltaDecayPct;
+  const formatMs = (ms: number | null) => ms == null ? "—" : `${ms}ms`;
 
   const handleCallGemini = async () => {
     setLoadingAi(true);
@@ -100,7 +108,10 @@ export function CoachReportView({
         });
         return;
       }
-      onUpdateSessionReport(activeSession.id, data as CoachReport);
+      if (!(await onUpdateSessionReport(activeSession.id, data as CoachReport))) {
+        setApiFeedback({ kind: "error", text: "報告已產生，但未能儲存。請先匯出 JSON。" });
+        return;
+      }
       setApiFeedback({
         kind: "info",
         text: `已透過 ${data.model ?? "Gemini"} 完成深度生物力學教練報告！`,
@@ -108,14 +119,14 @@ export function CoachReportView({
     } catch {
       setApiFeedback({
         kind: "error",
-        text: "網路連線失敗，資料已安全保存在 IndexedDB，可先檢視離線規則預覽。",
+        text: "連線失敗，可先檢視離線規則預覽。",
       });
     } finally {
       setLoadingAi(false);
     }
   };
 
-  const handleOfflinePreview = () => {
+  const handleOfflinePreview = async () => {
     const offline = generateOfflineRuleCoachReport(
       activeSession.summary,
       baselineSession
@@ -128,7 +139,10 @@ export function CoachReportView({
           }
         : undefined
     );
-    onUpdateSessionReport(activeSession.id, offline);
+    if (!(await onUpdateSessionReport(activeSession.id, offline))) {
+      setApiFeedback({ kind: "error", text: "預覽未能儲存。請先匯出 JSON。" });
+      return;
+    }
     setApiFeedback({
       kind: "info",
       text: "已產生「離線規則預覽（非 Gemini AI）」供檢視；連網並設定 GEMINI_API_KEY 後可升級深度 AI 報告。",
@@ -154,7 +168,7 @@ export function CoachReportView({
             >
               {sessions.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.title} ({s.summary.overallScore}分 / {s.summary.totalSteps}步)
+                  {s.title} ({s.summary.totalSteps ? `${s.summary.overallScore}分 / ${s.summary.totalSteps}步` : "資料不足"})
                 </option>
               ))}
             </select>
@@ -171,7 +185,7 @@ export function CoachReportView({
             >
               <option value="">不比較歷史場次</option>
               {sessions
-                .filter((s) => s.id !== activeSession.id)
+                .filter((s) => s.id !== activeSession.id && s.summary.totalSteps > 0)
                 .map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.title} ({s.summary.overallScore}分)
@@ -183,7 +197,7 @@ export function CoachReportView({
           <div className="flex flex-wrap gap-2 lg:col-span-5 lg:justify-end">
             <button
               type="button"
-              disabled={loadingAi}
+              disabled={loadingAi || !canScore}
               onClick={handleCallGemini}
               data-testid="call-gemini-btn"
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-60"
@@ -198,6 +212,7 @@ export function CoachReportView({
 
             <button
               type="button"
+              disabled={!canScore || loadingAi}
               onClick={handleOfflinePreview}
               data-testid="offline-preview-btn"
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-600 bg-slate-800/80 px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:border-sky-400/50"
@@ -252,8 +267,16 @@ export function CoachReportView({
         )}
       </div>
 
+      {(!canScore || incompleteSteps > 0 || uncertainSteps > 0) && (
+        <p role="status" className="rounded-xl bg-amber-500/10 p-3 text-sm text-amber-200">
+          {incompleteSteps ? `${incompleteSteps} 筆落地紀錄缺少完整雙腳資料，僅保留於時間軸。` : ""}
+          {uncertainSteps ? `${uncertainSteps} 筆動作類型無法確定，僅保留於時間軸。` : ""}
+          {canScore ? `本場以 ${summary.totalSteps} 筆已分類步伐評分。` : "尚無已分類步伐可供評分。"}
+        </p>
+      )}
+
       {/* Overview & Radar Chart */}
-      <div className="grid gap-5 lg:grid-cols-12">
+      {canScore && <div className="grid gap-5 lg:grid-cols-12">
         <div className="panel-card rounded-2xl p-5 lg:col-span-5">
           <div className="flex items-start justify-between">
             <div>
@@ -296,6 +319,16 @@ export function CoachReportView({
             />
           </div>
 
+          {summary.radar.splitSync == null && (
+            <p className="mt-2 text-center text-xs text-slate-400">
+              缺少可用的啟動步時差，無法評估啟動同步。總分依其餘四項計算。
+            </p>
+          )}
+          {timedSplits > 0 && timedSplits < summary.distribution.split_step.count && (
+            <p className="mt-2 text-center text-xs text-slate-400">
+              本場 {summary.distribution.split_step.count} 筆啟動步中，有 {timedSplits} 筆時差可供評分。
+            </p>
+          )}
           {baselineSession && (
             <div className="mt-2 flex items-center justify-center gap-4 text-[11px] text-slate-400">
               <span className="flex items-center gap-1">
@@ -316,7 +349,7 @@ export function CoachReportView({
               <div className="rounded-xl bg-slate-900/70 p-3">
                 <div className="text-[11px] text-slate-400">平均啟動 Δt</div>
                 <div className="mt-1 text-lg font-bold text-white tabular-nums">
-                  {summary.avgSplitStepDeltaMs}ms
+                  {formatMs(summary.avgSplitStepDeltaMs)}
                 </div>
               </div>
               <div className="rounded-xl bg-slate-900/70 p-3">
@@ -389,22 +422,19 @@ export function CoachReportView({
                 <div className="text-slate-400">啟動步同步時差 Δt</div>
                 <div className="mt-1 flex items-baseline gap-2">
                   <span className="text-slate-300">
-                    前半 {summary.fatigue.firstHalfSplitDeltaMs}ms
+                    前半 {formatMs(summary.fatigue.firstHalfSplitDeltaMs)}
                   </span>
                   <span className="text-slate-500">→</span>
                   <span className="font-semibold text-white">
-                    後半 {summary.fatigue.secondHalfSplitDeltaMs}ms
+                    後半 {formatMs(summary.fatigue.secondHalfSplitDeltaMs)}
                   </span>
-                  <span
-                    className={
-                      summary.fatigue.splitDeltaDecayPct >= 18
-                        ? "text-rose-400"
-                        : "text-emerald-400"
-                    }
-                  >
-                    ({summary.fatigue.splitDeltaDecayPct > 0 ? "+" : ""}
-                    {summary.fatigue.splitDeltaDecayPct}%)
-                  </span>
+                  {decay == null ? (
+                    <span className="text-slate-400">無法比較</span>
+                  ) : (
+                    <span className={decay >= 18 ? "text-rose-400" : "text-emerald-400"}>
+                      ({decay > 0 ? "+" : ""}{decay}%)
+                    </span>
+                  )}
                 </div>
               </div>
               <div className="rounded-xl bg-slate-900/70 p-3 text-xs tabular-nums">
@@ -432,7 +462,7 @@ export function CoachReportView({
             </div>
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* Interactive Footwork Timeline */}
       <div className="panel-card rounded-2xl p-5">
@@ -441,7 +471,7 @@ export function CoachReportView({
           {activeSession.events.map((ev) => {
             const isSelected = selectedEvent?.id === ev.id;
             const hasRisk = ev.flags.length > 0;
-            const meta = FOOTWORK_LABELS[ev.footworkClass];
+            const meta = ev.footworkClass && FOOTWORK_LABELS[ev.footworkClass];
             return (
               <button
                 key={ev.id}
@@ -455,7 +485,7 @@ export function CoachReportView({
                       : "border-slate-700 bg-slate-900/70 text-slate-300 hover:border-slate-500"
                 }`}
               >
-                #{ev.index} {meta.short}
+                #{ev.index} {meta?.short ?? (ev.unclassifiedReason === "uncertain" ? "無法確定" : "資料不足")}
                 {hasRisk ? " ⚠" : ""}
               </button>
             );
@@ -467,23 +497,34 @@ export function CoachReportView({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm font-semibold text-white">
                 第 #{selectedEvent.index} 步 —{" "}
-                {FOOTWORK_LABELS[selectedEvent.footworkClass].zh}（信心{" "}
-                {Math.round(selectedEvent.confidence * 100)}%）
+                {selectedEvent.footworkClass
+                  ? `${FOOTWORK_LABELS[selectedEvent.footworkClass].zh}（信心 ${Math.round(selectedEvent.confidence * 100)}%）`
+                  : selectedEvent.unclassifiedReason === "uncertain"
+                    ? "動作類型無法確定"
+                    : "雙腳資料不足，未分類"}
               </span>
               <span className="text-slate-400">
-                來源：
-                {selectedEvent.classifierSource === "custom_ml"
+                {selectedEvent.footworkClass && (selectedEvent.classifierSource === "custom_ml"
                   ? "自訓 ML 模型"
-                  : "物理演算法"}
+                  : "物理演算法")}
               </span>
             </div>
             <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5 tabular-nums">
-              <div>左腳峰值：{selectedEvent.leftPeakG}g</div>
-              <div>右腳峰值：{selectedEvent.rightPeakG}g</div>
-              <div>雙腳 Δt：{selectedEvent.splitStepDeltaMs}ms</div>
-              <div>腳跟俯仰：{selectedEvent.heelStrikePitchDeg}°</div>
+              <div>左腳峰值：{selectedEvent.leftPeakG == null ? "—" : `${selectedEvent.leftPeakG}g`}</div>
+              <div>右腳峰值：{selectedEvent.rightPeakG == null ? "—" : `${selectedEvent.rightPeakG}g`}</div>
+              <div>雙腳 Δt：{selectedEvent.splitStepDeltaMs == null ? "—" : `${selectedEvent.splitStepDeltaMs}ms`}</div>
+              {selectedEvent.footworkClass && <div>腳跟俯仰：{selectedEvent.heelStrikePitchDeg}°</div>}
               <div>翻轉峰值：{selectedEvent.ankleRollPeakDeg}°</div>
             </div>
+            {selectedEvent.splitStepDeltaMs == null && selectedEvent.bilateralAvailable !== false && (
+              <p className="mt-2 text-amber-200">
+                {selectedEvent.timingQuality === "ok"
+                  ? "缺少清楚的雙腳落地峰值，此步不評估同步。"
+                  : selectedEvent.timingQuality === "suspect"
+                    ? "雙腳時間基準可能有偏差，此步不評估同步。"
+                    : "尚無足夠資料確認雙腳時間基準，此步不評估同步。"}
+              </p>
+            )}
             {selectedEvent.flags.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {selectedEvent.flags.map((f) => (

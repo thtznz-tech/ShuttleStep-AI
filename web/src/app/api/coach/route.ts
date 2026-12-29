@@ -80,7 +80,7 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const report = parseGeminiCoachResponse(interaction.output_text, model);
+    const report = parseGeminiCoachResponse(interaction.output_text, model, parsedReq.data.summary);
     metric("badminton.coach.requests", 1, { outcome: "success", model });
     metric("badminton.coach.duration_ms", performance.now() - startedAt, {
       outcome: "success",

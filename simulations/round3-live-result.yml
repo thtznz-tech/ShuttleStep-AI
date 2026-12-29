@@ -1,0 +1,129 @@
+- generic [active] [ref=f1e1]:
+  - generic [ref=f1e2]:
+    - banner [ref=f1e3]:
+      - generic [ref=f1e4]:
+        - generic [ref=f1e9]:
+          - generic [ref=f1e10]:
+            - heading "ShuttleStep AI" [level=1] [ref=f1e11]
+            - generic [ref=f1e12]: ESP-NOW 100Hz
+          - paragraph [ref=f1e13]: 雙腳羽球腳步辨識 × Gemini 生物力學教練
+        - generic [ref=f1e14]:
+          - generic [ref=f1e15]: 雙腳模擬器運行中
+          - button "物理演算法（預設）" [ref=f1e23]
+          - button "3D 姿態 ON" [ref=f1e28]
+    - tablist "主功能分頁" [ref=f1e33]:
+      - generic [ref=f1e34]:
+        - tab "即時訓練監測" [ref=f1e35]
+        - tab "AI 教練報告" [selected] [ref=f1e39]
+        - tab "標記與自訓 ML" [ref=f1e44]
+        - tab "歷史紀錄與趨勢" [ref=f1e54]
+        - tab "硬體接線指南" [ref=f1e60]
+    - main [ref=f1e65]:
+      - tabpanel "AI 教練報告" [ref=f1e66]:
+        - generic [ref=f1e67]:
+          - generic [ref=f1e69]:
+            - generic [ref=f1e70]:
+              - generic [ref=f1e71]: 選擇訓練場次
+              - combobox [ref=f1e72]:
+                - option "上網專項 上午02:08 (55分 / 3步)" [selected]
+                - option "上網專項 上午02:08 (92分 / 3步)"
+                - option "上網專項 上午02:08 (94分 / 3步)"
+                - option "上網專項 上午02:08 (92分 / 3步)"
+                - option "模擬：上網啟動遲滯＋腳踝內翻風險 (52分 / 9步)"
+            - generic [ref=f1e73]:
+              - generic [ref=f1e74]: 比較歷史基線（選配）
+              - combobox [ref=f1e75]:
+                - option "不比較歷史場次" [selected]
+                - option "上網專項 上午02:08 (92分)"
+                - option "上網專項 上午02:08 (94分)"
+                - option "上網專項 上午02:08 (92分)"
+                - option "模擬：上網啟動遲滯＋腳踝內翻風險 (52分)"
+            - generic [ref=f1e76]:
+              - button "呼叫 Gemini AI 深度分析" [ref=f1e77]
+              - button "離線規則預覽（非 Gemini）" [ref=f1e81]
+              - button "CSV" [ref=f1e82]
+              - button "JSON" [ref=f1e86]
+          - generic [ref=f1e90]:
+            - generic [ref=f1e91]:
+              - generic [ref=f1e93]:
+                - generic [ref=f1e94]: 上網專項 · 右腳主導
+                - heading "綜合評分 55 / 100" [level=2] [ref=f1e95]
+              - img "羽球步伐五維生物力學雷達圖" [ref=f1e97]:
+                - generic [ref=f1e113]:
+                  - generic [ref=f1e114]: 啟動同步
+                  - generic [ref=f1e115]: "33"
+                - generic [ref=f1e116]:
+                  - generic [ref=f1e117]: 落地緩衝
+                  - generic [ref=f1e118]: "56"
+                - generic [ref=f1e119]:
+                  - generic [ref=f1e120]: 腳踝穩定
+                  - generic [ref=f1e121]: "68"
+                - generic [ref=f1e122]:
+                  - generic [ref=f1e123]: 步頻節奏
+                  - generic [ref=f1e124]: "98"
+                - generic [ref=f1e125]:
+                  - generic [ref=f1e126]: 左右對稱
+                  - generic [ref=f1e127]: "25"
+            - generic [ref=f1e128]:
+              - generic [ref=f1e129]:
+                - heading "核心量化指標" [level=3] [ref=f1e130]
+                - generic [ref=f1e131]:
+                  - generic [ref=f1e132]:
+                    - generic [ref=f1e133]: 平均啟動 Δt
+                    - generic [ref=f1e134]: 60ms
+                  - generic [ref=f1e135]:
+                    - generic [ref=f1e136]: 弓箭步峰值
+                    - generic [ref=f1e137]: 8.8g
+                  - generic [ref=f1e138]:
+                    - generic [ref=f1e139]: 最大落地內翻
+                    - generic [ref=f1e140]: 26.3°
+                  - generic [ref=f1e141]:
+                    - generic [ref=f1e142]: 左右不對稱率
+                    - generic [ref=f1e143]: 39.9%
+                - generic [ref=f1e144]:
+                  - generic [ref=f1e145]:
+                    - generic [ref=f1e146]: 啟動步
+                    - generic [ref=f1e149]: 1步
+                  - generic [ref=f1e150]:
+                    - generic [ref=f1e151]: 弓箭步煞車
+                    - generic [ref=f1e154]: 1步
+                  - generic [ref=f1e155]:
+                    - generic [ref=f1e156]: 並步／墊步
+                    - generic [ref=f1e159]: 1步
+                  - generic [ref=f1e160]:
+                    - generic [ref=f1e161]: 交叉步
+                    - generic [ref=f1e163]: 0步
+                  - generic [ref=f1e164]:
+                    - generic [ref=f1e165]: 後場起跳／剪刀腳
+                    - generic [ref=f1e167]: 0步
+              - generic [ref=f1e168]:
+                - generic [ref=f1e169]:
+                  - heading "前後半段疲勞衰退追蹤" [level=3] [ref=f1e170]
+                  - generic [ref=f1e174]: 偵測到疲勞衰退警示
+                - generic [ref=f1e175]:
+                  - generic [ref=f1e176]:
+                    - generic [ref=f1e177]: 啟動步同步時差 Δt
+                    - generic [ref=f1e178]:
+                      - generic [ref=f1e179]: 前半 60ms
+                      - generic [ref=f1e180]: →
+                      - generic [ref=f1e181]: 後半 —
+                      - generic [ref=f1e182]: 無法比較
+                  - generic [ref=f1e183]:
+                    - generic [ref=f1e184]: 腳踝翻轉角變化
+                    - generic [ref=f1e185]:
+                      - generic [ref=f1e186]: 前半 8.4°
+                      - generic [ref=f1e187]: →
+                      - generic [ref=f1e188]: 後半 18.7°
+                      - generic [ref=f1e189]: (+10.3°)
+          - generic [ref=f1e190]:
+            - heading "互動式步伐時間軸（點擊查看單步力學）" [level=3] [ref=f1e191]
+            - generic [ref=f1e192]:
+              - button "#1 啟動 ⚠" [ref=f1e193]
+              - button "#2 弓箭 ⚠" [ref=f1e194]
+              - button "#3 並步" [ref=f1e195]
+          - generic [ref=f1e196]:
+            - generic [ref=f1e197]:
+              - generic [ref=f1e201]: v2 進階擴充預留：手機側拍短片 × IMU 多模態聯合分析
+              - generic [ref=f1e202]: Coming Soon
+            - paragraph [ref=f1e203]: "後端 `/api/coach` 與資料結構已預留 `mediaContext` 欄位；未來版本可選配上傳手機訓練短片，由 Gemini 同時比對「足部高頻力學」與「全身重心／膝蓋對齊姿態」。"
+  - alert [ref=f1e204]

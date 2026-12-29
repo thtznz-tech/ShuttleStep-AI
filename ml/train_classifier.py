@@ -58,23 +58,21 @@ FEATURE_NAMES: list[str] = [
 
 NUM_CLASSES = len(FOOTWORK_CLASSES)
 NUM_FEATURES = len(FEATURE_NAMES)
+FEATURE_VERSION = 2  # Extended bilateral window and roll measured under load.
 CLASS_TO_INDEX: dict[str, int] = {name: idx for idx, name in enumerate(FOOTWORK_CLASSES)}
 MIN_STD = 1e-6
 
 
 def load_dataset(input_path: str | Path) -> tuple[list[list[float]], list[int]]:
-    """Load and validate a labeled dataset JSON file.
+    """Keep the original (X, y) API for callers that only need features and labels."""
+    X, y, _ = load_dataset_with_metadata(input_path)
+    return X, y
 
-    Expected shape::
 
-        {
-          "samples": [
-            { "label": "split_step", "features": [ ... 24 finite numbers ... ] }
-          ]
-        }
-
-    Extra metadata fields on the root object or individual samples are ignored.
-    """
+def load_dataset_with_metadata(
+    input_path: str | Path,
+) -> tuple[list[list[float]], list[int], list[dict[str, Any]]]:
+    """Retain sample provenance alongside the validated feature matrix."""
     path = Path(input_path)
     try:
         raw_text = path.read_text(encoding="utf-8")
@@ -86,13 +84,19 @@ def load_dataset(input_path: str | Path) -> tuple[list[list[float]], list[int]]:
     except json.JSONDecodeError as exc:
         raise ValueError(f"Invalid JSON in input dataset '{path}': {exc}") from exc
 
-    return validate_dataset(payload)
+    X, y = validate_dataset(payload)
+    return X, y, payload["samples"]
 
 
 def validate_dataset(payload: Any) -> tuple[list[list[float]], list[int]]:
     """Validate an already-parsed dataset object and return ``(X, y)``."""
     if not isinstance(payload, dict):
         raise ValueError("Dataset root must be a JSON object.")
+
+    if "featureNames" in payload and payload["featureNames"] != FEATURE_NAMES:
+        raise ValueError(
+            f"featureNames must match all {NUM_FEATURES} expected feature names in order."
+        )
 
     samples = payload.get("samples")
     if not isinstance(samples, list):
@@ -441,28 +445,62 @@ def predict_proba(model: dict[str, Any], features: Sequence[float]) -> list[floa
     return [t * inv_t for t in totals]
 
 
-def _make_stratified_folds(
+def _make_grouped_folds(
     y: Sequence[int],
-    n_folds: int,
+    samples: Sequence[dict[str, Any]],
     seed: int,
 ) -> list[list[int]]:
-    """Create deterministic stratified K-fold index lists."""
-    rng = random.Random(seed)
-    by_class: dict[int, list[int]] = {}
-    for idx, label in enumerate(y):
-        by_class.setdefault(label, []).append(idx)
+    """Hold out entire connected groups of participants and recording sessions."""
+    # A session may contain several participants, and a participant can return
+    # across sessions. Merge both links transitively before assigning any rows.
+    parents = list(range(len(y)))
 
-    folds: list[list[int]] = [[] for _ in range(n_folds)]
-    fold_cursor = 0
-    for cls in sorted(by_class):
-        indices = by_class[cls][:]
-        rng.shuffle(indices)
-        for idx in indices:
-            folds[fold_cursor % n_folds].append(idx)
-            fold_cursor += 1
+    def root(i: int) -> int:
+        while parents[i] != i:
+            parents[i] = parents[parents[i]]
+            i = parents[i]
+        return i
 
-    for fold in folds:
-        fold.sort()
+    owners: dict[tuple[str, str], int] = {}
+    for i, sample in enumerate(samples):
+        for field in ("participantId", "sessionId"):
+            value = sample.get(field)
+            if not isinstance(value, str) or not value.strip():
+                return []  # Legacy or partial provenance cannot rule out leakage.
+            owner = owners.setdefault((field, value.strip()), i)
+            parents[root(i)] = root(owner)
+
+    by_group: dict[int, list[int]] = {}
+    for i in range(len(y)):
+        by_group.setdefault(root(i), []).append(i)
+    groups = list(by_group.values())
+    if len(groups) < 2:
+        return []
+
+    # Place diverse groups first, then prefer folds with fewer samples of
+    # the group's classes. Seeded tie-breaking keeps runs reproducible.
+    random.Random(seed).shuffle(groups)
+    groups.sort(key=lambda g: (len({y[i] for i in g}), len(g)), reverse=True)
+    folds: list[list[int]] = [[] for _ in range(min(5, len(groups)))]
+    fold_counts = [[0] * NUM_CLASSES for _ in folds]
+    totals = _class_counts(y, range(len(y)))
+    for indices in groups:
+        counts = _class_counts(y, indices)
+        labels = [c for c, count in enumerate(counts) if count]
+
+        def score(k: int) -> tuple[int, float, int]:
+            overlap = sum(fold_counts[k][c] > 0 for c in labels)
+            load = sum(fold_counts[k][c] * counts[c] / totals[c] for c in labels)
+            return overlap, load, len(folds[k])
+
+        destination = min(range(len(folds)), key=score)
+        folds[destination].extend(indices)
+        for c in labels:
+            fold_counts[destination][c] += counts[c]
+
+    # A held-out class must also occur in the corresponding training split.
+    if any(count == totals[c] for row in fold_counts for c, count in enumerate(row) if count):
+        return []
     return folds
 
 
@@ -480,12 +518,15 @@ def train_model(
     X: Sequence[Sequence[float]],
     y: Sequence[int],
     *,
+    sample_metadata: Sequence[dict[str, Any]] | None = None,
     n_trees: int = 25,
     max_depth: int = 6,
     seed: int = 42,
     min_samples_leaf: int = 2,
 ) -> dict[str, Any]:
     """Train a dual-engine Random Forest and return the exported model dict."""
+    if len(X) != len(y) or (sample_metadata is not None and len(sample_metadata) != len(y)):
+        raise ValueError("Feature, label and metadata row counts must match.")
     if len(X) < 10:
         raise ValueError(f"Need at least 10 samples to train (got {len(X)}).")
     if len(set(y)) < 2:
@@ -523,18 +564,18 @@ def train_model(
         )
 
     per_class_counts_list = _class_counts(y, range(len(y)))
-    present_counts = [c for c in per_class_counts_list if c > 0]
-    min_class_count = min(present_counts)
-    cv_folds = max(2, min(5, min_class_count))
-
-    folds = _make_stratified_folds(y, cv_folds, seed)
+    # Do not claim a new extraction pipeline just because the column names match.
+    current_features = sample_metadata is not None and all(
+        row.get("featureVersion") == FEATURE_VERSION for row in sample_metadata
+    )
+    folds = _make_grouped_folds(y, sample_metadata, seed) if sample_metadata else []
+    simulation_samples = sum(
+        sample.get("source") == "simulator" for sample in (sample_metadata or [])
+    )
     confusion_matrix = [[0] * NUM_CLASSES for _ in range(NUM_CLASSES)]
     correct = 0
 
-    for fold_idx in range(cv_folds):
-        val_indices = folds[fold_idx]
-        if not val_indices:
-            continue
+    for fold_idx, val_indices in enumerate(folds):
         val_set = set(val_indices)
         train_indices = [i for i in range(len(y)) if i not in val_set]
 
@@ -557,8 +598,6 @@ def train_model(
             if pred == true:
                 correct += 1
 
-    cv_accuracy = correct / len(y)
-
     # Fit final scaler and forest on the full dataset.
     full_mean, full_std = fit_scaler(X)
     X_full_scaled = transform_matrix(X, full_mean, full_std)
@@ -573,6 +612,7 @@ def train_model(
 
     return {
         "schemaVersion": 1,
+        **({"featureVersion": FEATURE_VERSION} if current_features else {}),
         "trainedAt": trained_at,
         "backend": backend,
         "classes": list(FOOTWORK_CLASSES),
@@ -584,10 +624,12 @@ def train_model(
         "trees": final_trees,
         "metrics": {
             "sampleCount": len(y),
-            "cvFolds": cv_folds,
-            "cvAccuracy": cv_accuracy,
+            "simulationSamples": simulation_samples,
+            "cvStrategy": "grouped" if folds else "unavailable",
+            "cvFolds": len(folds),
+            "cvAccuracy": correct / len(y) if folds else None,
             "perClassCounts": per_class_counts,
-            "confusionMatrix": confusion_matrix,
+            "confusionMatrix": confusion_matrix if folds else None,
         },
     }
 
@@ -630,10 +672,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     try:
-        X, y = load_dataset(args.input)
+        X, y, samples = load_dataset_with_metadata(args.input)
         model = train_model(
             X,
             y,
+            sample_metadata=samples,
             n_trees=args.trees,
             max_depth=args.max_depth,
             seed=args.seed,
@@ -649,11 +692,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         encoding="utf-8",
     )
 
+    if "featureVersion" not in model:
+        print("Warning: unversioned or mixed feature extraction. Retrain with current samples before comparing results.", file=sys.stderr)
     metrics = model["metrics"]
+    evaluation = (
+        f"{metrics['cvFolds']}-fold grouped CV accuracy: {metrics['cvAccuracy']:.4f}"
+        if metrics["cvAccuracy"] is not None
+        else "CV unavailable: missing IDs or insufficient independent groups per class"
+    )
     print(
         f"Trained {model['backend']} on {metrics['sampleCount']} samples "
-        f"({metrics['cvFolds']}-fold CV accuracy: {metrics['cvAccuracy']:.4f}) "
-        f"-> {output_path}"
+        f"({metrics['simulationSamples']} simulated, {evaluation}) -> {output_path}"
     )
     return 0
 

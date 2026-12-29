@@ -1,0 +1,29 @@
+=== ShuttleStep AI Massive Monte-Carlo Adversarial Benchmark ===
+Running 22 stationary/fault scenarios x 150 trials = 3300 stationary trials...
+[PASS] 01_thermal_noise_16g                          | falseSteps=    0 | failTrials=  0/150 | maxDrift=   1.3° | rmsJitter=0.002g
+[PASS] 02_unflashed_2g_clean_8g                      | falseSteps=    0 | failTrials=  0/150 | maxDrift=   0.7° | rmsJitter=0.000g
+[PASS] 03_unflashed_2g_heavy_20Hz_RF_ripple          | falseSteps=    0 | failTrials=  0/150 | maxDrift=   2.9° | rmsJitter=0.012g
+[PASS] 04_unflashed_2g_rail_saturated_12g_to_18g     | falseSteps=    0 | failTrials=  0/150 | maxDrift=   2.6° | rmsJitter=0.009g
+[PASS] 05_mid_session_brownout_1g_to_8g_jump         | falseSteps=    0 | failTrials=  0/150 | maxDrift=   5.7° | rmsJitter=0.689g
+[PASS] 06_repeated_brownout_oscillation_1g_8g        | falseSteps=    0 | failTrials=  0/150 | maxDrift=   5.7° | rmsJitter=0.980g
+[PASS] 07_multi_sample_I2C_burst_spikes_2_to_4_samples | falseSteps=    0 | failTrials=  0/150 | maxDrift=   1.5° | rmsJitter=0.000g
+[PASS] 08_I2C_zero_dropouts_and_reconnect            | falseSteps=    0 | failTrials=  0/150 | maxDrift=   6.5° | rmsJitter=0.003g
+[PASS] 09_high_freq_EMI_chatter_30Hz                 | falseSteps=    0 | failTrials=  0/150 | maxDrift=  15.3° | rmsJitter=0.280g
+[PASS] 10_seated_leg_bouncing_抖腳_3Hz                 | falseSteps=    0 | failTrials=  0/150 | maxDrift=   9.8° | rmsJitter=0.805g
+[PASS] 11_seated_slow_foot_shift_cross_legs          | falseSteps=    0 | failTrials=  0/150 | maxDrift=  75.5° | rmsJitter=0.083g
+[PASS] 12_desk_or_floor_knock_vibration              | falseSteps=    0 | failTrials=  0/150 | maxDrift=   1.9° | rmsJitter=0.070g
+[PASS] 13_unsynced_clocks_and_sync_beacon_jump       | falseSteps=    0 | failTrials=  0/150 | maxDrift=   2.7° | rmsJitter=0.003g
+[PASS] 14_heavy_packet_loss_30pct_with_2g_ripple     | falseSteps=    0 | failTrials=  0/150 | maxDrift=   3.1° | rmsJitter=0.010g
+[PASS] 15_foot_node_watchdog_reboot_timestamp_reset  | falseSteps=    0 | failTrials=  0/150 | maxDrift=   2.4° | rmsJitter=0.004g
+[PASS] 16_extreme_65deg_dangling_shoe_uncalibrated   | falseSteps=    0 | failTrials=  0/150 | maxDrift=   6.3° | rmsJitter=0.005g
+[PASS] 17_huge_80dps_uncalibrated_gyro_bias          | falseSteps=    0 | failTrials=  0/150 | maxDrift=   2.2° | rmsJitter=0.000g
+[PASS] 18_floating_unconnected_MPU_bus_garbage       | falseSteps=    0 | failTrials=  0/150 | maxDrift= 357.6° | rmsJitter=0.349g
+[PASS] 19_vigorous_seated_leg_bouncing_抖腳_3_3g       | falseSteps=    0 | failTrials=  0/150 | maxDrift=  14.6° | rmsJitter=1.267g
+[PASS] 20_espnow_20Hz_batch_boundary_RF_droop_spikes | falseSteps=    0 | failTrials=  0/150 | maxDrift=   0.1° | rmsJitter=0.004g
+[PASS] 21_I2C_400kHz_DuPont_pullup_0x7FFF_0xFFFF_glitches | falseSteps=    0 | failTrials=  0/150 | maxDrift=   4.9° | rmsJitter=0.002g
+[PASS] 22_cold_usb_connect_8g_tilt_ripple_and_75dps_bias | falseSteps=    0 | failTrials=  0/150 | maxDrift=   0.8° | rmsJitter=0.000g
+
+=== True Badminton Footwork Recall & Classification (900 Trials / 5,400 Reps) ===
+Detected: 5387/5400 reps | Recall: 99.76% | Class Accuracy: 99.37%
+
+SUMMARY: Stationary False Steps = 0 across 3300 trials (0 failing trials)

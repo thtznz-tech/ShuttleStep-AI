@@ -11,6 +11,7 @@ import {
   createTelemetryBuffer,
   pushTelemetrySample,
 } from "@/lib/biomechanics/../../components/LiveWaveformCanvas";
+import { generateScenarioRawSamples } from "@/lib/biomechanics/simulator";
 import { computeEffectiveInversionDeg, type ImuSample } from "@/types/badminton";
 
 describe("orientation & 2s instep tilt calibration", () => {
@@ -244,5 +245,25 @@ describe("orientation & 2s instep tilt calibration", () => {
     }
     expect(lastDyn.rollDeg).toBeGreaterThan(27);
     expect(lastDyn.rollDeg).toBeLessThan(33);
+  });
+
+  it("keeps integrated gyro and gravity aligned during mirrored simulated lunges", () => {
+    for (const hand of ["left", "right"] as const) {
+      const { leftRaw, rightRaw } = generateScenarioRawSamples("lunge_ankle_risk", hand);
+      // Disable accelerometer correction so it cannot hide a reversed gyro axis.
+      const gyro = new MadgwickAHRS(0);
+      let impacts = 0;
+      for (const s of hand === "right" ? rightRaw : leftRaw) {
+        const q = gyro.update(s.axG, s.ayG, s.azG, s.gxDps, s.gyDps, s.gzDps, 0.01);
+        const norm = Math.hypot(s.axG, s.ayG, s.azG);
+        if (norm < 8) continue;
+        const { pitchDeg, rollDeg } = quatToEulerDeg(q);
+        const g = eulerToGravityBody(pitchDeg, rollDeg);
+        const dot = (g.axG * s.axG + g.ayG * s.ayG + g.azG * s.azG) / norm;
+        expect(dot).toBeGreaterThan(Math.cos(3 * Math.PI / 180));
+        impacts++;
+      }
+      expect(impacts).toBeGreaterThan(0);
+    }
   });
 });

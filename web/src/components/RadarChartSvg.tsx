@@ -37,24 +37,27 @@ export function RadarChartSvg({
   const maxR = size * 0.34;
   const rings = [20, 40, 60, 80, 100];
 
-  const mainPoints = AXES.map((key, i) => {
-    const val = Math.max(0, Math.min(100, scores[key]));
-    return pointAt(cx, cy, (val / 100) * maxR, i, AXES.length);
-  });
-
-  const comparePoints = compareScores
-    ? AXES.map((key, i) => {
-        const val = Math.max(0, Math.min(100, compareScores[key]));
-        return pointAt(cx, cy, (val / 100) * maxR, i, AXES.length);
-      })
-    : null;
+  // The optional split axis is first. Leave that side open for missing data.
+  function series(values: RadarScores) {
+    return AXES.flatMap((key, i) => {
+      const score = values[key];
+      if (score == null) return [];
+      const radius = (Math.max(0, Math.min(100, score)) / 100) * maxR;
+      const [x, y] = pointAt(cx, cy, radius, i, AXES.length);
+      return [{ key, x, y }];
+    });
+  }
+  const mainPoints = series(scores);
+  const comparePoints = compareScores ? series(compareScores) : null;
+  const MainShape = scores.splitSync == null ? "polyline" : "polygon";
+  const CompareShape = compareScores?.splitSync == null ? "polyline" : "polygon";
 
   return (
     <svg
       viewBox={`0 0 ${size} ${size}`}
       className="mx-auto w-full max-w-[300px]"
       role="img"
-      aria-label="羽球步伐五維生物力學雷達圖"
+      aria-label={scores.splitSync == null ? "步伐雷達圖，啟動同步無法評估" : "羽球步伐五維生物力學雷達圖"}
     >
       {/* Grid Rings */}
       {rings.map((ring) => {
@@ -90,9 +93,9 @@ export function RadarChartSvg({
 
       {/* Compare polygon */}
       {comparePoints && (
-        <polygon
-          points={comparePoints.map((p) => p.join(",")).join(" ")}
-          fill="rgba(56, 189, 248, 0.12)"
+        <CompareShape
+          points={comparePoints.map(({ x, y }) => `${x},${y}`).join(" ")}
+          fill={CompareShape === "polyline" ? "none" : "rgba(56, 189, 248, 0.12)"}
           stroke="#38BDF8"
           strokeWidth={1.6}
           strokeDasharray="4 3"
@@ -100,17 +103,17 @@ export function RadarChartSvg({
       )}
 
       {/* Main polygon */}
-      <polygon
-        points={mainPoints.map((p) => p.join(",")).join(" ")}
-        fill="rgba(16, 185, 129, 0.24)"
+      <MainShape
+        points={mainPoints.map(({ x, y }) => `${x},${y}`).join(" ")}
+        fill={MainShape === "polyline" ? "none" : "rgba(16, 185, 129, 0.24)"}
         stroke="#10B981"
         strokeWidth={2.2}
       />
 
       {/* Data nodes */}
-      {mainPoints.map(([x, y], i) => (
+      {mainPoints.map(({ key, x, y }) => (
         <circle
-          key={AXES[i]}
+          key={key}
           cx={x}
           cy={y}
           r={4}
@@ -123,7 +126,7 @@ export function RadarChartSvg({
       {/* Labels & Values */}
       {AXES.map((key, i) => {
         const [lx, ly] = pointAt(cx, cy, maxR + 26, i, AXES.length);
-        const val = Math.round(scores[key]);
+        const val = scores[key] == null ? null : Math.round(scores[key]);
         return (
           <g key={key} textAnchor="middle">
             <text
@@ -138,11 +141,11 @@ export function RadarChartSvg({
             <text
               x={lx}
               y={ly + 11}
-              fill={val >= 75 ? "#34D399" : val >= 55 ? "#FBBF24" : "#FB7185"}
+              fill={val == null ? "#94A3B8" : val >= 75 ? "#34D399" : val >= 55 ? "#FBBF24" : "#FB7185"}
               fontSize="12"
               fontWeight="700"
             >
-              {val}
+              {val ?? "—"}
             </text>
           </g>
         );

@@ -1,0 +1,7 @@
+測試期間請保留這個視窗。按 Ctrl+C 停止本機網站。
+▲ Next.js 16.5.3
+- Local:         http://127.0.0.1:34461
+- Network:       http://127.0.0.1:34461
+✓ Ready in 263ms
+✓ Running next.config.ts took 30ms
+http://127.0.0.1:34461/

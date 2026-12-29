@@ -133,9 +133,93 @@ describe("protocol firmware parity & parsing", () => {
     if (b1.kind === "batch") aligner.pushBatch(b1);
     if (b2.kind === "batch") aligner.pushBatch(b2);
 
+    aligner.flush();
     const health = aligner.getHealth(1500);
     expect(health.leftDropped).toBe(2);
     expect(health.rightDropped).toBe(0);
     expect(health.singleFootWarning).toBe("right_missing");
+  });
+});
+
+describe("DualFootStreamAligner ordering and loss accounting", () => {
+  function packet(foot: 0 | 1, seq: number, timeMs: number) {
+    const values = Array.from({ length: 5 }, (_, i) => [
+      0, 0, 2048 + (seq % 8) * 20 + i, 0, 0, 0,
+    ]).flat();
+    const parsed = parseSerialLine(formatBatchLine(foot, seq, timeMs, 10, values));
+    if (parsed.kind !== "batch") throw new Error("invalid fixture");
+    return parsed;
+  }
+
+  it("reorders startup and mid-stream packets before filtering and ignores duplicates", () => {
+    const reference = new DualFootStreamAligner();
+    const actual = new DualFootStreamAligner();
+    const stream = Array.from({ length: 10 }, (_, i) => [
+      packet(0, i, i * 50), packet(1, i, i * 50 + 3),
+    ]);
+    const expected = stream.flat().flatMap((p) => reference.pushBatch(p)).concat(reference.flush());
+    const got = [2, 0, 1, 3, 4, 6, 7, 5, 8, 9].flatMap((i) => {
+      const [left, right] = stream[i];
+      return [right, left, right, left].flatMap((p) => actual.pushBatch(p));
+    });
+    got.push(...actual.flush());
+    expect(got).toHaveLength(100);
+    expect(got).toEqual(expected);
+    expect(got.map((s) => s.tMs)).toEqual(got.map((s) => s.tMs).sort((a, b) => a - b));
+    expect(actual.getHealth()).toMatchObject({ leftDropped: 0, rightDropped: 0 });
+    expect(actual.pushBatch(stream[9][0])).toEqual([]);
+    expect(actual.flush()).toEqual([]);
+  });
+
+  it("uses deterministic left/right ordering for equal timestamps", () => {
+    const aligner = new DualFootStreamAligner();
+    aligner.pushBatch(packet(1, 42, 1000));
+    aligner.pushBatch(packet(0, 27, 1000));
+    expect(aligner.flush().map((s) => s.foot)).toEqual(Array(5).fill(["left", "right"]).flat());
+  });
+
+  it("holds a gap until the reorder deadline and never replays a stale batch", () => {
+    const aligner = new DualFootStreamAligner();
+    const emitted = [0, 1, 2, 3, 5, 6].flatMap((i) => aligner.pushBatch(packet(0, i, i * 50)));
+    expect(emitted.at(-1)?.tMs).toBe(150);
+    expect(aligner.getHealth().leftDropped).toBe(0);
+    const later = [7, 8, 9].flatMap((i) => aligner.pushBatch(packet(0, i, i * 50)));
+    expect(later.length).toBeGreaterThan(0);
+    expect(aligner.getHealth().leftDropped).toBe(1);
+    expect(aligner.pushBatch(packet(0, 4, 200))).toEqual([]);
+    expect(aligner.getHealth().leftLastTMs).toBe(490);
+    expect(aligner.getHealth().leftDropped).toBe(1);
+  });
+
+  it("unwraps sequence and timestamp rollover without mutating raw packets", () => {
+    const aligner = new DualFootStreamAligner();
+    const wrap = 2 ** 32;
+    const raw = packet(1, 0, 20);
+    aligner.pushBatch(packet(1, 65535, wrap - 30));
+    aligner.pushBatch(packet(0, 0, 20));
+    aligner.pushBatch(raw);
+    aligner.pushBatch(packet(0, 65534, wrap - 80)); // left 65535 is missing
+    const samples = aligner.flush();
+    expect(samples).toHaveLength(20);
+    expect(samples[0].tMs).toBe(wrap - 80);
+    expect(samples.at(-1)?.tMs).toBe(wrap + 60);
+    expect(raw.samples[0].tMs).toBe(20);
+    expect(aligner.getHealth()).toMatchObject({ leftDropped: 1, rightDropped: 0 });
+  });
+
+  it("uses latest valid receive times and clears all queues and counters on reconnect", () => {
+    const aligner = new DualFootStreamAligner();
+    aligner.pushBatch(packet(0, 30, 2000));
+    aligner.pushBatch(packet(1, 10, 2000));
+    aligner.pushBatch(packet(0, 31, 3600));
+    expect(aligner.getHealth().singleFootWarning).toBe("right_missing");
+    expect(aligner.getHealth(5400).singleFootWarning).toBe("both_missing");
+    aligner.reset();
+    expect(aligner.getHealth().singleFootWarning).toBe("both_missing");
+    aligner.pushBatch(packet(1, 0, 0));
+    expect(aligner.flush()).toHaveLength(5);
+    expect(aligner.getHealth()).toMatchObject({
+      leftLastTMs: null, rightLastTMs: 40, leftDropped: 0, rightDropped: 0,
+    });
   });
 });

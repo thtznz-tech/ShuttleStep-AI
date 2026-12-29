@@ -71,6 +71,10 @@ export type FootSide = "left" | "right";
 export type Handedness = "right" | "left";
 export type ClassifierMode = "physics" | "custom_ml";
 
+// Version 2 uses the extended bilateral window and same-sample loaded roll.
+// Feature order and the JSON envelope remain compatible with older exports.
+export const FEATURE_VERSION = 2;
+
 export const FEATURE_NAMES = [
   "left_peak_g",
   "right_peak_g",
@@ -143,6 +147,11 @@ export function computeEffectiveInversionDeg(
   return Math.abs(signedLateralInversion) * 0.52;
 }
 
+export function isLoadedSample(sample: CalibratedSample): boolean {
+  return !sample.isStationary && !sample.busFault && !sample.scaleBlanking &&
+    sample.accMagG >= ANKLE_IMPACT_LOAD_MIN_G;
+}
+
 export type ScaleRangeStatus =
   | "16g_ok"
   | "8g_mismatch"
@@ -206,22 +215,27 @@ export const ANOMALY_LABELS: Record<
   low_jump_control: { zh: "起跳落地緩衝不足", severity: "danger" },
 };
 
+export type TimingQuality = "ok" | "unknown" | "suspect";
+
 export interface FootworkEvent {
+  timingQuality?: TimingQuality;
+  unclassifiedReason?: "missing_foot" | "uncertain";
   id: string;
   index: number;
   tMs: number;
-  footworkClass: FootworkClass;
+  footworkClass: FootworkClass | null;
+  bilateralAvailable?: boolean;
   confidence: number;
   classifierSource: ClassifierMode;
   leadingFoot: FootSide;
-  leftPeakG: number;
-  rightPeakG: number;
-  splitStepDeltaMs: number;
+  leftPeakG: number | null;
+  rightPeakG: number | null;
+  splitStepDeltaMs: number | null;
   brakingPeakG: number;
   heelStrikePitchDeg: number;
   ankleRollPeakDeg: number;
-  airTimeMs: number;
-  contactMs: number;
+  airTimeMs: number | null;
+  contactMs: number | null;
   stepIntervalMs: number;
   midAirYawDeg: number;
   flags: AnomalyFlag[];
@@ -229,7 +243,7 @@ export interface FootworkEvent {
 }
 
 export interface RadarScores {
-  splitSync: number;
+  splitSync: number | null;
   impactAbsorption: number;
   ankleStability: number;
   cadenceRhythm: number;
@@ -247,9 +261,9 @@ export const RADAR_AXIS_LABELS: Record<keyof RadarScores, string> = {
 export interface FatigueComparison {
   firstHalfCount: number;
   secondHalfCount: number;
-  firstHalfSplitDeltaMs: number;
-  secondHalfSplitDeltaMs: number;
-  splitDeltaDecayPct: number;
+  firstHalfSplitDeltaMs: number | null;
+  secondHalfSplitDeltaMs: number | null;
+  splitDeltaDecayPct: number | null;
   firstHalfPeakG: number;
   secondHalfPeakG: number;
   firstHalfAnkleRollDeg: number;
@@ -263,7 +277,7 @@ export interface ClassDistribution {
   ratioPct: number;
   avgPeakG: number;
   avgAnkleRollDeg: number;
-  avgDeltaTMs: number;
+  avgDeltaTMs: number | null;
 }
 
 export interface SessionBiomechanicalSummary {
@@ -274,7 +288,7 @@ export interface SessionBiomechanicalSummary {
   classifierMode: ClassifierMode;
   overallScore: number;
   radar: RadarScores;
-  avgSplitStepDeltaMs: number;
+  avgSplitStepDeltaMs: number | null;
   avgBrakingPeakG: number;
   maxBrakingPeakG: number;
   maxAnkleRollDeg: number;
@@ -291,7 +305,7 @@ export interface SessionBiomechanicalSummary {
     tSec: number;
     footworkClass: FootworkClass;
     flags: AnomalyFlag[];
-    splitStepDeltaMs: number;
+    splitStepDeltaMs: number | null;
     brakingPeakG: number;
     ankleRollPeakDeg: number;
     heelStrikePitchDeg: number;
@@ -316,8 +330,15 @@ export const TreeNodeSchema = z.object({
 
 export type TreeNode = z.infer<typeof TreeNodeSchema>;
 
+const SampleCountsSchema = z.object({
+  sampleCount: z.number().int().positive(),
+  perClassCounts: z.record(z.string(), z.number().int().nonnegative()),
+  simulationSamples: z.number().int().nonnegative().optional(),
+});
+
 export const CustomMLModelSchema = z.object({
   schemaVersion: z.literal(1),
+  featureVersion: z.number().int().positive().optional(),
   trainedAt: z.string(),
   backend: z.enum(["sklearn_rf", "pure_python_rf"]),
   classes: z.array(z.enum(FOOTWORK_CLASSES)).length(FOOTWORK_CLASSES.length),
@@ -327,15 +348,22 @@ export const CustomMLModelSchema = z.object({
     std: z.array(z.number().finite().positive()).length(FEATURE_NAMES.length),
   }),
   trees: z.array(z.array(TreeNodeSchema).min(1)).min(1),
-  metrics: z.object({
-    sampleCount: z.number().int().positive(),
-    cvFolds: z.number().int().min(2),
-    cvAccuracy: z.number().min(0).max(1),
-    perClassCounts: z.record(z.string(), z.number().int().nonnegative()),
-    confusionMatrix: z
-      .array(z.array(z.number().int().nonnegative()).length(FOOTWORK_CLASSES.length))
-      .length(FOOTWORK_CLASSES.length),
-  }),
+  metrics: z.union([
+    SampleCountsSchema.extend({
+      cvStrategy: z.literal("grouped").optional(), // Older models used row-wise folds.
+      cvFolds: z.number().int().min(2),
+      cvAccuracy: z.number().min(0).max(1),
+      confusionMatrix: z
+        .array(z.array(z.number().int().nonnegative()).length(FOOTWORK_CLASSES.length))
+        .length(FOOTWORK_CLASSES.length),
+    }),
+    SampleCountsSchema.extend({
+      cvStrategy: z.literal("unavailable"),
+      cvFolds: z.literal(0),
+      cvAccuracy: z.null(),
+      confusionMatrix: z.null(),
+    }),
+  ]),
 });
 
 export type CustomMLModel = z.infer<typeof CustomMLModelSchema>;
@@ -347,12 +375,21 @@ export interface StoredMLModelRecord {
   model: CustomMLModel;
 }
 
+export interface LiveFootworkEvent extends FootworkEvent {
+  source: "usb" | "simulator";
+  sessionId: string;
+}
+
 export interface LabeledSample {
+  featureVersion?: number;
   id: string;
   label: FootworkClass;
   features: number[];
   recordedAt: string;
   source: "usb" | "simulator";
+  participantId?: string;
+  sessionId?: string;
+  tMs?: number;
   summaryText: string;
 }
 
@@ -393,7 +430,7 @@ export const CoachReportSchema = z.object({
   levelAssessment: z.string(),
   executiveSummary: z.string(),
   radarScores: z.object({
-    splitSync: z.number().min(0).max(100),
+    splitSync: z.number().min(0).max(100).nullable(),
     impactAbsorption: z.number().min(0).max(100),
     ankleStability: z.number().min(0).max(100),
     cadenceRhythm: z.number().min(0).max(100),
@@ -427,13 +464,13 @@ export const CoachAnalysisRequestSchema = z.object({
     classifierMode: z.enum(["physics", "custom_ml"]),
     overallScore: z.number().min(0).max(100),
     radar: z.object({
-      splitSync: z.number().min(0).max(100),
+      splitSync: z.number().min(0).max(100).nullable(),
       impactAbsorption: z.number().min(0).max(100),
       ankleStability: z.number().min(0).max(100),
       cadenceRhythm: z.number().min(0).max(100),
       bilateralSymmetry: z.number().min(0).max(100),
     }),
-    avgSplitStepDeltaMs: z.number(),
+    avgSplitStepDeltaMs: z.number().nullable(),
     avgBrakingPeakG: z.number(),
     maxBrakingPeakG: z.number(),
     maxAnkleRollDeg: z.number(),
@@ -446,9 +483,9 @@ export const CoachAnalysisRequestSchema = z.object({
     fatigue: z.object({
       firstHalfCount: z.number(),
       secondHalfCount: z.number(),
-      firstHalfSplitDeltaMs: z.number(),
-      secondHalfSplitDeltaMs: z.number(),
-      splitDeltaDecayPct: z.number(),
+      firstHalfSplitDeltaMs: z.number().nullable(),
+      secondHalfSplitDeltaMs: z.number().nullable(),
+      splitDeltaDecayPct: z.number().nullable(),
       firstHalfPeakG: z.number(),
       secondHalfPeakG: z.number(),
       firstHalfAnkleRollDeg: z.number(),
@@ -463,7 +500,7 @@ export const CoachAnalysisRequestSchema = z.object({
     .object({
       sessionTitle: z.string(),
       overallScore: z.number(),
-      avgSplitStepDeltaMs: z.number(),
+      avgSplitStepDeltaMs: z.number().nullable(),
       maxAnkleRollDeg: z.number(),
       asymmetryPct: z.number(),
     })
@@ -490,6 +527,8 @@ export interface TrainingSession {
 }
 
 export interface ReceiverStatus {
+  leftAgeMs: number | null;
+  rightAgeMs: number | null;
   uptimeMs: number;
   leftHz: number;
   rightHz: number;

@@ -1,0 +1,39 @@
+Using built-in specs.
+COLLECT_GCC=<HOME>\Desktop\ShuttleStep-AI-review\receiver-check\.pio-core\packages\toolchain-xtensa-esp32\bin\xtensa-esp32-elf-g++.exe
+Target: xtensa-esp32-elf
+Configured with: /builds/idf/crosstool-NG/.build/HOST-x86_64-w64-mingw32/xtensa-esp32-elf/src/gcc/configure --build=x86_64-build_pc-linux-gnu --host=x86_64-host_w64-mingw32 --target=xtensa-esp32-elf --prefix=/builds/idf/crosstool-NG/builds/xtensa-esp32-elf --exec_prefix=/builds/idf/crosstool-NG/builds/xtensa-esp32-elf --with-local-prefix=/builds/idf/crosstool-NG/builds/xtensa-esp32-elf/xtensa-esp32-elf --with-headers=/builds/idf/crosstool-NG/builds/xtensa-esp32-elf/xtensa-esp32-elf/include --with-newlib --enable-threads=no --disable-shared --with-pkgversion='crosstool-NG esp-2021r2-patch5' --disable-__cxa_atexit --enable-cxx-flags=-ffunction-sections --disable-libgomp --disable-libmudflap --disable-libmpx --disable-libssp --disable-libquadmath --disable-libquadmath-support --disable-libstdcxx-verbose --with-gmp=/builds/idf/crosstool-NG/.build/HOST-x86_64-w64-mingw32/xtensa-esp32-elf/buildtools/complibs-host --with-mpfr=/builds/idf/crosstool-NG/.build/HOST-x86_64-w64-mingw32/xtensa-esp32-elf/buildtools/complibs-host --with-mpc=/builds/idf/crosstool-NG/.build/HOST-x86_64-w64-mingw32/xtensa-esp32-elf/buildtools/complibs-host --with-isl=/builds/idf/crosstool-NG/.build/HOST-x86_64-w64-mingw32/xtensa-esp32-elf/buildtools/complibs-host --enable-lto --enable-target-optspace --without-long-double-128 --disable-nls --enable-multiarch --enable-languages=c,c++ --disable-libstdcxx-verbose --enable-threads=posix --enable-gcov-custom-rtio --enable-libstdcxx-time=yes --with-gnu-ld
+Thread model: posix
+gcc version 8.4.0 (crosstool-NG esp-2021r2-patch5)
+COLLECT_GCC_OPTIONS='-v' '-std=gnu++11' '-c' '-o' 'xtensa-age-test.o'
+ <HOME>/desktop/shuttlestep-ai-review/receiver-check/.pio-core/packages/toolchain-xtensa-esp32/bin/../libexec/gcc/xtensa-esp32-elf/8.4.0/cc1plus.exe -quiet -v -iprefix <HOME>\desktop\shuttlestep-ai-review\receiver-check\.pio-core\packages\toolchain-xtensa-esp32\bin\../lib/gcc/xtensa-esp32-elf/8.4.0/ age-test.cpp -quiet -dumpbase age-test.cpp -auxbase-strip xtensa-age-test.o -std=gnu++11 -version -o <HOME>\AppData\Local\Temp\ccWNigcw.s
+GNU C++11 (crosstool-NG esp-2021r2-patch5) version 8.4.0 (xtensa-esp32-elf)
+	compiled by GNU C version 6.3.0 20170516, GMP version 6.2.1, MPFR version 4.1.0, MPC version 1.2.1, isl version isl-0.19-GMP
+
+GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072
+ignoring duplicate directory "<HOME>/desktop/shuttlestep-ai-review/receiver-check/.pio-core/packages/toolchain-xtensa-esp32/lib/gcc/../../lib/gcc/xtensa-esp32-elf/8.4.0/../../../../xtensa-esp32-elf/include/c++/8.4.0"
+ignoring duplicate directory "<HOME>/desktop/shuttlestep-ai-review/receiver-check/.pio-core/packages/toolchain-xtensa-esp32/lib/gcc/../../lib/gcc/xtensa-esp32-elf/8.4.0/../../../../xtensa-esp32-elf/include/c++/8.4.0/xtensa-esp32-elf"
+ignoring duplicate directory "<HOME>/desktop/shuttlestep-ai-review/receiver-check/.pio-core/packages/toolchain-xtensa-esp32/lib/gcc/../../lib/gcc/xtensa-esp32-elf/8.4.0/../../../../xtensa-esp32-elf/include/c++/8.4.0/backward"
+ignoring duplicate directory "<HOME>/desktop/shuttlestep-ai-review/receiver-check/.pio-core/packages/toolchain-xtensa-esp32/lib/gcc/../../lib/gcc/xtensa-esp32-elf/8.4.0/include"
+ignoring duplicate directory "<HOME>/desktop/shuttlestep-ai-review/receiver-check/.pio-core/packages/toolchain-xtensa-esp32/lib/gcc/../../lib/gcc/xtensa-esp32-elf/8.4.0/include-fixed"
+ignoring duplicate directory "<HOME>/desktop/shuttlestep-ai-review/receiver-check/.pio-core/packages/toolchain-xtensa-esp32/lib/gcc/../../lib/gcc/xtensa-esp32-elf/8.4.0/../../../../xtensa-esp32-elf/sys-include"
+ignoring duplicate directory "<HOME>/desktop/shuttlestep-ai-review/receiver-check/.pio-core/packages/toolchain-xtensa-esp32/lib/gcc/../../lib/gcc/xtensa-esp32-elf/8.4.0/../../../../xtensa-esp32-elf/include"
+#include "..." search starts here:
+#include <...> search starts here:
+ <HOME>\desktop\shuttlestep-ai-review\receiver-check\.pio-core\packages\toolchain-xtensa-esp32\bin\../lib/gcc/xtensa-esp32-elf/8.4.0/../../../../xtensa-esp32-elf/include/c++/8.4.0
+ <HOME>\desktop\shuttlestep-ai-review\receiver-check\.pio-core\packages\toolchain-xtensa-esp32\bin\../lib/gcc/xtensa-esp32-elf/8.4.0/../../../../xtensa-esp32-elf/include/c++/8.4.0/xtensa-esp32-elf
+ <HOME>\desktop\shuttlestep-ai-review\receiver-check\.pio-core\packages\toolchain-xtensa-esp32\bin\../lib/gcc/xtensa-esp32-elf/8.4.0/../../../../xtensa-esp32-elf/include/c++/8.4.0/backward
+ <HOME>\desktop\shuttlestep-ai-review\receiver-check\.pio-core\packages\toolchain-xtensa-esp32\bin\../lib/gcc/xtensa-esp32-elf/8.4.0/include
+ <HOME>\desktop\shuttlestep-ai-review\receiver-check\.pio-core\packages\toolchain-xtensa-esp32\bin\../lib/gcc/xtensa-esp32-elf/8.4.0/include-fixed
+ <HOME>\desktop\shuttlestep-ai-review\receiver-check\.pio-core\packages\toolchain-xtensa-esp32\bin\../lib/gcc/xtensa-esp32-elf/8.4.0/../../../../xtensa-esp32-elf/sys-include
+ <HOME>\desktop\shuttlestep-ai-review\receiver-check\.pio-core\packages\toolchain-xtensa-esp32\bin\../lib/gcc/xtensa-esp32-elf/8.4.0/../../../../xtensa-esp32-elf/include
+End of search list.
+GNU C++11 (crosstool-NG esp-2021r2-patch5) version 8.4.0 (xtensa-esp32-elf)
+	compiled by GNU C version 6.3.0 20170516, GMP version 6.2.1, MPFR version 4.1.0, MPC version 1.2.1, isl version isl-0.19-GMP
+
+GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072
+Compiler executable checksum: 344a93df28f42e23b7c8811921418a01
+COLLECT_GCC_OPTIONS='-v' '-std=gnu++11' '-c' '-o' 'xtensa-age-test.o'
+ <HOME>/desktop/shuttlestep-ai-review/receiver-check/.pio-core/packages/toolchain-xtensa-esp32/bin/../lib/gcc/xtensa-esp32-elf/8.4.0/../../../../xtensa-esp32-elf/bin/as.exe --traditional-format -o xtensa-age-test.o <HOME>\AppData\Local\Temp\ccWNigcw.s
+COMPILER_PATH=<HOME>/desktop/shuttlestep-ai-review/receiver-check/.pio-core/packages/toolchain-xtensa-esp32/bin/../libexec/gcc/xtensa-esp32-elf/8.4.0/;<HOME>/desktop/shuttlestep-ai-review/receiver-check/.pio-core/packages/toolchain-xtensa-esp32/bin/../libexec/gcc/;<HOME>/desktop/shuttlestep-ai-review/receiver-check/.pio-core/packages/toolchain-xtensa-esp32/bin/../lib/gcc/xtensa-esp32-elf/8.4.0/../../../../xtensa-esp32-elf/bin/
+LIBRARY_PATH=<HOME>/desktop/shuttlestep-ai-review/receiver-check/.pio-core/packages/toolchain-xtensa-esp32/bin/../lib/gcc/xtensa-esp32-elf/8.4.0/;<HOME>/desktop/shuttlestep-ai-review/receiver-check/.pio-core/packages/toolchain-xtensa-esp32/bin/../lib/gcc/;<HOME>/desktop/shuttlestep-ai-review/receiver-check/.pio-core/packages/toolchain-xtensa-esp32/bin/../lib/gcc/xtensa-esp32-elf/8.4.0/../../../../xtensa-esp32-elf/lib/
+COLLECT_GCC_OPTIONS='-v' '-std=gnu++11' '-c' '-o' 'xtensa-age-test.o'

@@ -1,0 +1,88 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e2]:
+    - banner [ref=e3]:
+      - generic [ref=e4]:
+        - generic [ref=e9]:
+          - generic [ref=e10]:
+            - heading "ShuttleStep AI" [level=1] [ref=e11]
+            - generic [ref=e12]: ESP-NOW 100Hz
+          - paragraph [ref=e13]: 雙腳羽球腳步辨識 × Gemini 生物力學教練
+        - generic [ref=e14]:
+          - generic [ref=e15]: 尚未連線感測器
+          - button "物理演算法（預設）" [ref=e18]
+          - button "3D 姿態 ON" [ref=e23]
+    - tablist "主功能分頁" [ref=e28]:
+      - generic [ref=e29]:
+        - tab "即時訓練監測" [selected] [ref=e30]
+        - tab "AI 教練報告" [ref=e34]
+        - tab "標記與自訓 ML" [ref=e39]
+        - tab "歷史紀錄與趨勢" [ref=e49]
+        - tab "硬體接線指南" [ref=e55]
+    - main [ref=e60]:
+      - tabpanel "即時訓練監測" [ref=e61]:
+        - generic [ref=e62]:
+          - generic [ref=e63]:
+            - generic [ref=e64]:
+              - generic [ref=e65]:
+                - generic [ref=e66]: 訓練情境標籤
+                - combobox [ref=e67]:
+                  - option "自由對打 — 綜合多拍節奏與隨機啟動分析"
+                  - option "米字步六點 — 全方位啟動、上網與後場回中循環"
+                  - option "上網專項 — 著重啟動步銜接弓箭步煞車與腳踝穩定" [selected]
+                  - option "後場專項 — 著重交叉後退、剪刀腳起跳與轉髖落地"
+              - generic [ref=e68]:
+                - generic [ref=e69]: 慣用腳（持拍手）
+                - generic [ref=e70]:
+                  - button "右手 / 右腳" [ref=e71]
+                  - button "左手 / 左腳" [ref=e72]
+              - generic [ref=e73]:
+                - generic [ref=e74]: 無硬體模擬器劇本
+                - combobox [ref=e75]:
+                  - option "標準均衡六點米字步"
+                  - option "上網啟動遲滯＋腳踝內翻風險" [selected]
+                  - option "後半段體能衰退模擬"
+                  - option "單一步伐高一致訓練樣本"
+              - generic [ref=e76]:
+                - button "連接 USB 接收器" [ref=e77]
+                - button "啟動模擬器" [ref=e86]
+            - generic [ref=e89]:
+              - generic [ref=e90]:
+                - button "2 秒鞋背靜止校正" [disabled] [ref=e91]
+                - button "開始錄製訓練" [disabled] [ref=e95]
+                - button "一鍵生成完整模擬報告" [ref=e98]
+              - generic [ref=e101]:
+                - generic [ref=e102]: "鞋背校正 L: (0.0°, 0.0°)"
+                - generic [ref=e103]: "R: (0.0°, 0.0°)"
+                - generic [ref=e104]: 辨識核心：物理演算法
+          - generic [ref=e105]:
+            - generic [ref=e106]:
+              - generic [ref=e107]: 已偵測步伐
+              - generic [ref=e108]: 0 步
+            - generic [ref=e109]:
+              - generic [ref=e110]: 最新雙腳落地時差 Δt
+              - generic [ref=e111]: — ms
+            - generic [ref=e112]:
+              - generic [ref=e113]: 最高煞車衝擊
+              - generic [ref=e114]: "-- g"
+            - generic [ref=e115]:
+              - generic [ref=e116]: 最大落地內翻角
+              - generic [ref=e117]: "--°"
+          - generic [ref=e118]:
+            - generic [ref=e119]:
+              - generic [ref=e120]:
+                - heading "即時雙腳 100Hz 感測波形" [level=2] [ref=e121]
+                - generic [ref=e122]:
+                  - button "合加速度 (g)" [ref=e123]
+                  - button "腳踝翻轉角 (°)" [ref=e124]
+              - generic "雙腳合加速度即時波形" [ref=e125]
+            - generic [ref=e126]:
+              - generic [ref=e127]:
+                - heading "雙鞋即時 3D 姿態" [level=2] [ref=e128]
+                - generic [ref=e129]: 60fps 透視投影
+              - generic "雙腳即時 3D 俯仰與翻轉姿態視覺化" [ref=e130]
+          - generic [ref=e131]:
+            - generic [ref=e132]:
+              - heading "即時步伐辨識事件流" [level=2] [ref=e133]
+              - generic [ref=e134]: 顯示最新 0 筆
+            - generic [ref=e135]: 啟動模擬器或連接 USB 接收器並開始移動，系統將即時辨識 5 大羽球步伐並標示異常風險。
+  - alert [ref=e136]

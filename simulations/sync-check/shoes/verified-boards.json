@@ -1,0 +1,47 @@
+{
+  "run": "python -m platformio run -d shoes -e c3_left -e c3_right -e esp32dev -j 8",
+  "platformio": "6.1.18",
+  "platform": "espressif32@6.10.0",
+  "framework": "3.20017.241212+sha.dcc1105b",
+  "frameworkArchiveSHA256": "7DBCFB86F9DFD5ECF6C881ED8226239D9EF63F27E1E1A2DDD87A87762E2FFBC9",
+  "board": "esp32-c3-devkitm-1",
+  "uploaded": false,
+  "status": "3 succeeded",
+  "files": [
+    {
+      "file": ".\\shoes\\.pio\\build\\c3_left\\firmware.bin",
+      "sha256": "B53E7501CC2641C911F8EA954873C5E65F2939711A5F7FE78F8976D7F43A03A9",
+      "bytes": 753648
+    },
+    {
+      "file": ".\\shoes\\.pio\\build\\c3_right\\firmware.bin",
+      "sha256": "96637C8DE7BEA0E2F97FCF64558A92B59782FD988F3E2A0F480F71BD26D1183F",
+      "bytes": 753648
+    },
+    {
+      "file": ".\\shoes\\.pio\\build\\esp32dev\\firmware.bin",
+      "sha256": "F896ED9367CC6FBBF7D23E32FA4AD98E8DF8E228D85754B21521A22CD629E82B",
+      "bytes": 763024
+    },
+    {
+      "file": "..\\..\\ShuttleStep-AI\\firmware\\foot_node\\foot_node.ino",
+      "sha256": "26A8CB94F86124D69878B85C7AFA971E5DF2E96E776F972AEDCBA82DED6DDDFA",
+      "bytes": 17404
+    },
+    {
+      "file": "..\\..\\ShuttleStep-AI\\firmware\\foot_node\\board_config.h",
+      "sha256": "A95A21466A03575B9722CBB40CE23A22579795BE047944D44C0A44A7C5A12ADF",
+      "bytes": 1836
+    },
+    {
+      "file": "..\\..\\ShuttleStep-AI\\firmware\\foot_node\\protocol.h",
+      "sha256": "943C918D0F58B85B94AB9D36E1B3629F41AAD813E9C43D162C9B77255ACFCF2B",
+      "bytes": 2494
+    },
+    {
+      "file": ".\\shoes\\platformio.ini",
+      "sha256": "F0D6E067295188A0B483ED493C866D282B1EDDF5BE62D4057FB9013B3AD0E2E4",
+      "bytes": 438
+    }
+  ]
+}

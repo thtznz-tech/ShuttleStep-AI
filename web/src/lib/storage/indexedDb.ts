@@ -2,6 +2,7 @@
 
 import {
   FEATURE_NAMES,
+  type CoachReport,
   type LabeledSample,
   type StoredMLModelRecord,
   type TrainingSession,
@@ -42,7 +43,6 @@ function openDb(): Promise<IDBDatabase> {
 }
 
 async function getAll<T>(storeName: string): Promise<T[]> {
-  if (!hasIndexedDb()) return [];
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, "readonly");
@@ -50,43 +50,25 @@ async function getAll<T>(storeName: string): Promise<T[]> {
     const req = store.getAll();
     req.onsuccess = () => resolve((req.result as T[]) ?? []);
     req.onerror = () => reject(req.error);
+    db.close();
   });
 }
 
-async function putItem<T>(storeName: string, item: T): Promise<void> {
-  if (!hasIndexedDb()) return;
+async function writeStore(
+  storeName: string,
+  write: (store: IDBObjectStore) => void
+): Promise<void> {
   const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, "readwrite");
-    const store = tx.objectStore(storeName);
-    const req = store.put(item);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function deleteItem(storeName: string, id: string): Promise<void> {
-  if (!hasIndexedDb()) return;
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, "readwrite");
-    const store = tx.objectStore(storeName);
-    const req = store.delete(id);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function clearStore(storeName: string): Promise<void> {
-  if (!hasIndexedDb()) return;
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, "readwrite");
-    const store = tx.objectStore(storeName);
-    const req = store.clear();
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
-  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(storeName, "readwrite");
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error("本機資料寫入中止"));
+      write(tx.objectStore(storeName));
+    });
+  } finally {
+    db.close();
+  }
 }
 
 export async function listSessions(): Promise<TrainingSession[]> {
@@ -95,11 +77,27 @@ export async function listSessions(): Promise<TrainingSession[]> {
 }
 
 export async function saveSession(session: TrainingSession): Promise<void> {
-  await putItem(STORE_SESSIONS, session);
+  await writeStore(STORE_SESSIONS, (store) => store.put(session));
+}
+
+export async function saveSessionReport(id: string, report: CoachReport): Promise<boolean> {
+  let found = false;
+  // Read and update in the same transaction. A late response must never recreate a deleted session.
+  await writeStore(STORE_SESSIONS, (store) => {
+    const request = store.get(id);
+    request.onsuccess = () => {
+      const session: TrainingSession | undefined = request.result;
+      if (session) {
+        found = true;
+        store.put({ ...session, coachReport: report });
+      }
+    };
+  });
+  return found;
 }
 
 export async function deleteSession(id: string): Promise<void> {
-  await deleteItem(STORE_SESSIONS, id);
+  await writeStore(STORE_SESSIONS, (store) => store.delete(id));
 }
 
 export async function listLabeledSamples(): Promise<LabeledSample[]> {
@@ -108,15 +106,15 @@ export async function listLabeledSamples(): Promise<LabeledSample[]> {
 }
 
 export async function saveLabeledSample(sample: LabeledSample): Promise<void> {
-  await putItem(STORE_LABELED, sample);
+  await writeStore(STORE_LABELED, (store) => store.put(sample));
 }
 
 export async function deleteLabeledSample(id: string): Promise<void> {
-  await deleteItem(STORE_LABELED, id);
+  await writeStore(STORE_LABELED, (store) => store.delete(id));
 }
 
 export async function clearLabeledSamples(): Promise<void> {
-  await clearStore(STORE_LABELED);
+  await writeStore(STORE_LABELED, (store) => store.clear());
 }
 
 export async function listMLModels(): Promise<StoredMLModelRecord[]> {
@@ -125,11 +123,11 @@ export async function listMLModels(): Promise<StoredMLModelRecord[]> {
 }
 
 export async function saveMLModel(record: StoredMLModelRecord): Promise<void> {
-  await putItem(STORE_MODELS, record);
+  await writeStore(STORE_MODELS, (store) => store.put(record));
 }
 
 export async function deleteMLModel(id: string): Promise<void> {
-  await deleteItem(STORE_MODELS, id);
+  await writeStore(STORE_MODELS, (store) => store.delete(id));
 }
 
 export function exportSessionJson(session: TrainingSession): string {
@@ -155,26 +153,30 @@ export function exportSessionCsv(session: TrainingSession): string {
     "stepIntervalMs",
     "midAirYawDeg",
     "flags",
+    "timingQuality",
+    "unclassifiedReason",
   ];
   const rows = session.events.map((e) =>
     [
       e.index,
       Math.round(e.tMs),
       e.footworkClass,
-      e.classifierSource,
-      e.confidence,
-      e.leadingFoot,
+      e.bilateralAvailable === false ? null : e.classifierSource,
+      e.bilateralAvailable === false ? null : e.confidence,
+      e.splitStepDeltaMs == null ? null : e.leadingFoot,
       e.leftPeakG,
       e.rightPeakG,
-      e.splitStepDeltaMs,
+      e.bilateralAvailable === false ? null : e.splitStepDeltaMs,
       e.brakingPeakG,
       e.heelStrikePitchDeg,
       e.ankleRollPeakDeg,
-      e.airTimeMs,
-      e.contactMs,
+      e.bilateralAvailable === false ? null : e.airTimeMs,
+      e.bilateralAvailable === false ? null : e.contactMs,
       e.stepIntervalMs,
       e.midAirYawDeg,
       `"${e.flags.join("|")}"`,
+      e.timingQuality,
+      e.unclassifiedReason,
     ].join(",")
   );
   return [headers.join(","), ...rows].join("\n");
@@ -190,7 +192,12 @@ export function exportLabeledDatasetJson(samples: LabeledSample[]): string {
         id: s.id,
         label: s.label,
         features: s.features,
+        featureVersion: s.featureVersion,
         recordedAt: s.recordedAt,
+        source: s.source,
+        participantId: s.participantId,
+        sessionId: s.sessionId,
+        tMs: s.tMs,
       })),
     },
     null,

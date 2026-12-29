@@ -1,7 +1,7 @@
 "use client";
 
 import { Activity, Cpu, Leaf, Radio, Sparkles, Usb } from "lucide-react";
-import type { ClassifierMode, ReceiverStatus, StoredMLModelRecord } from "@/types/badminton";
+import { FEATURE_VERSION, type ClassifierMode, type ReceiverStatus, type StoredMLModelRecord } from "@/types/badminton";
 
 export type ConnectionSource = "none" | "usb" | "simulator";
 
@@ -9,6 +9,7 @@ interface TopControlBarProps {
   connectionSource: ConnectionSource;
   receiverStatus: ReceiverStatus | null;
   classifierMode: ClassifierMode;
+  isRecording: boolean;
   activeModel: StoredMLModelRecord | null;
   ecoMode: boolean;
   onToggleClassifier: () => void;
@@ -19,6 +20,7 @@ export function TopControlBar({
   connectionSource,
   receiverStatus,
   classifierMode,
+  isRecording,
   activeModel,
   ecoMode,
   onToggleClassifier,
@@ -86,22 +88,24 @@ export function TopControlBar({
           <button
             type="button"
             onClick={onToggleClassifier}
+            disabled={isRecording}
             data-testid="classifier-mode-toggle"
             className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
               classifierMode === "custom_ml"
                 ? "border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
                 : "border-slate-600/80 bg-slate-800/80 text-slate-200 hover:border-emerald-500/50 hover:text-emerald-200"
             }`}
-            title="切換即時步伐辨識核心：物理生物力學演算法 ⇄ 自訓機器學習模型"
+            title={isRecording ? "停止錄製後可切換辨識模式與模型" : "切換步伐辨識模式"}
           >
             {classifierMode === "custom_ml" ? (
               <>
                 <Sparkles className="h-3.5 w-3.5 text-amber-300" />
                 <span>
                   自訓 ML 模型
-                  {activeModel
-                    ? ` (${Math.round(activeModel.model.metrics.cvAccuracy * 100)}%)`
-                    : ""}
+                  {activeModel && activeModel.model.featureVersion !== FEATURE_VERSION && (
+                    <span className="ml-1 text-amber-200">（特徵版本待確認）</span>
+                  )}
+                  {activeModel && <span className="ml-1 inline-block max-w-36 truncate align-bottom">{activeModel.name}</span>}
                 </span>
               </>
             ) : (
@@ -110,6 +114,7 @@ export function TopControlBar({
                 <span>物理演算法（預設）</span>
               </>
             )}
+            {isRecording && <span className="text-xs">錄製中已鎖定</span>}
           </button>
 
           {/* 3D Eco Mode Toggle */}

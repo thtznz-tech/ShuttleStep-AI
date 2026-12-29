@@ -144,6 +144,10 @@ def _build_synthetic_dataset(samples_per_class: int = 30, seed: int = 123) -> di
             samples.append(
                 {
                     "id": f"sample_{idx}",
+                    "participantId": f"sim-person-{idx % 10}",
+                    "sessionId": f"sim-session-{idx % samples_per_class}",
+                    "source": "simulator",
+                    "tMs": idx * 1100,
                     "recordedAt": "2026-12-19T12:00:00Z",
                     "label": label,
                     "features": feats,
@@ -204,6 +208,8 @@ class TestTrainClassifier(unittest.TestCase):
 
         metrics = model["metrics"]
         self.assertEqual(metrics["sampleCount"], 150)
+        self.assertEqual(metrics["cvStrategy"], "grouped")
+        self.assertEqual(metrics["simulationSamples"], 150)
         self.assertEqual(metrics["cvFolds"], 5)
         self.assertGreaterEqual(metrics["cvAccuracy"], 0.85)
         self.assertEqual(
@@ -217,11 +223,11 @@ class TestTrainClassifier(unittest.TestCase):
         self.assertEqual(sum(sum(row) for row in cm), 150)
 
     def test_function_api_and_predict_proba(self) -> None:
-        X, y = tc.load_dataset(self.dataset_path)
+        X, y, samples = tc.load_dataset_with_metadata(self.dataset_path)
         self.assertEqual(len(X), 150)
         self.assertEqual(len(y), 150)
 
-        model = tc.train_model(X, y, n_trees=25, max_depth=6, seed=42)
+        model = tc.train_model(X, y, sample_metadata=samples, n_trees=25, max_depth=6, seed=42)
         self._assert_valid_model_schema(model)
 
         # Spot-check predict_proba on one sample per class.
@@ -233,14 +239,76 @@ class TestTrainClassifier(unittest.TestCase):
             pred_idx = max(range(5), key=lambda i: probs[i])
             self.assertEqual(pred_idx, cls_idx, f"Expected {cls_name}, got {EXPECTED_CLASSES[pred_idx]}")
 
+    def test_feature_version_is_only_claimed_for_uniform_current_rows(self) -> None:
+        X, y, samples = tc.load_dataset_with_metadata(self.dataset_path)
+        for sample in samples:
+            sample["featureVersion"] = tc.FEATURE_VERSION
+        current = tc.train_model(X, y, sample_metadata=samples, n_trees=2)
+        self.assertEqual(current["featureVersion"], tc.FEATURE_VERSION)
+        samples[0].pop("featureVersion")
+        mixed = tc.train_model(X, y, sample_metadata=samples, n_trees=2)
+        self.assertNotIn("featureVersion", mixed)
+        self.assertNotIn("featureVersion", tc.train_model(X, y, n_trees=2))
+
     def test_deterministic_reproducibility(self) -> None:
-        X, y = tc.load_dataset(self.dataset_path)
-        m1 = tc.train_model(X, y, n_trees=25, max_depth=6, seed=77)
-        m2 = tc.train_model(X, y, n_trees=25, max_depth=6, seed=77)
+        X, y, samples = tc.load_dataset_with_metadata(self.dataset_path)
+        m1 = tc.train_model(X, y, sample_metadata=samples, n_trees=25, max_depth=6, seed=77)
+        m2 = tc.train_model(X, y, sample_metadata=samples, n_trees=25, max_depth=6, seed=77)
         self.assertEqual(m1["backend"], m2["backend"])
         self.assertEqual(m1["scaler"], m2["scaler"])
         self.assertEqual(m1["trees"], m2["trees"])
         self.assertEqual(m1["metrics"], m2["metrics"])
+
+    def test_shared_participants_and_sessions_stay_together(self) -> None:
+        pairs = [
+            ("A", "first"), ("A", "shared"), ("B", "shared"), ("B", "last"),
+            ("C", "single"), ("C", "single"), ("D", "other"), ("D", "other"),
+        ]
+        samples = [{"participantId": p, "sessionId": s} for p, s in pairs]
+        folds = tc._make_grouped_folds([0, 1] * 4, samples, seed=42)
+        self.assertEqual(len(folds), 3)
+        self.assertCountEqual([i for fold in folds for i in fold], range(len(pairs)))
+        self.assertIn({0, 1, 2, 3}, [set(fold) for fold in folds])
+
+    def test_legacy_cli_trains_without_reporting_a_score(self) -> None:
+        legacy = [
+            {"label": s["label"], "features": s["features"]}
+            for s in self.dataset["samples"]
+        ]
+        self.dataset_path.write_text(json.dumps({"samples": legacy}), encoding="utf-8")
+        X, y = tc.load_dataset(self.dataset_path)
+        self.assertIsNone(tc.train_model(X, y, n_trees=2)["metrics"]["cvAccuracy"])
+        output_path = self.tmpdir / "legacy.json"
+        proc = subprocess.run(
+            [sys.executable, str(ML_DIR / "train_classifier.py"), "--input",
+             str(self.dataset_path), "--output", str(output_path), "--trees", "2"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertIn("CV unavailable", proc.stdout)
+        model = json.loads(output_path.read_text(encoding="utf-8"))
+        self.assertIsNone(model["metrics"]["cvAccuracy"])
+        self.assertIsNone(model["metrics"]["confusionMatrix"])
+        self.assertEqual(model["metrics"]["cvFolds"], 0)
+        self.assertEqual(model["metrics"]["cvStrategy"], "unavailable")
+        self.assertAlmostEqual(sum(tc.predict_proba(model, X[0])), 1.0)
+
+    def test_partial_or_insufficient_groups_disable_cv(self) -> None:
+        X, y, samples = tc.load_dataset_with_metadata(self.dataset_path)
+        with self.assertRaises(ValueError):
+            tc.train_model(X, y, sample_metadata=samples[:-1])
+        for field in ("participantId", "sessionId"):
+            incomplete = [*samples[:-1], {**samples[-1], field: "  "}]
+            self.assertEqual(tc._make_grouped_folds(y, incomplete, 42), [])
+            only_one = [{**s, field: "same"} for s in samples]
+            self.assertEqual(tc._make_grouped_folds(y, only_one, 42), [])
+
+        # An isolated class has no training examples when that group is held out.
+        isolated = [
+            {"participantId": s["label"], "sessionId": s["id"]} for s in samples
+        ]
+        self.assertEqual(tc._make_grouped_folds(y, isolated, 42), [])
 
     def test_cli_subprocess_execution(self) -> None:
         output_path = self.tmpdir / "custom_model.json"
@@ -268,6 +336,17 @@ class TestTrainClassifier(unittest.TestCase):
         self.assertTrue(output_path.exists())
         model = json.loads(output_path.read_text(encoding="utf-8"))
         self._assert_valid_model_schema(model)
+
+    def test_feature_names_must_match_exactly_when_present(self) -> None:
+        names = EXPECTED_FEATURES
+        legacy = tc.validate_dataset(self.dataset)
+        self.assertEqual(tc.validate_dataset({**self.dataset, "featureNames": names}), legacy)
+        for invalid in (
+            None, "left_peak_g", [], names[:-1], names + ["extra"],
+            ["left_peak", *names[1:]], [names[1], names[0], *names[2:]],
+        ):
+            with self.subTest(names=invalid), self.assertRaisesRegex(ValueError, "featureNames"):
+                tc.validate_dataset({**self.dataset, "featureNames": invalid})
 
     def test_invalid_datasets_rejected(self) -> None:
         script_path = ML_DIR / "train_classifier.py"

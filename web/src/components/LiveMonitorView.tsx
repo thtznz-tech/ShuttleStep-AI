@@ -24,6 +24,7 @@ import {
   type FootSensorDiagnostics,
   type FootworkEvent,
   type Handedness,
+  type TimingQuality,
 } from "@/types/badminton";
 import {
   SIMULATION_SCENARIOS,
@@ -45,11 +46,12 @@ interface LiveMonitorViewProps {
   isCalibrating: boolean;
   calibrationProgressPct: number;
   calibration: CalibrationState;
+  timingQuality: TimingQuality;
   singleFootWarning: "none" | "left_missing" | "right_missing" | "both_missing";
   liveEvents: FootworkEvent[];
   liveKpis: {
     steps: number;
-    lastDeltaTMs: number;
+    lastDeltaTMs: number | null;
     maxPeakG: number;
     maxRollDeg: number;
   };
@@ -82,6 +84,7 @@ export function LiveMonitorView({
   calibrationProgressPct,
   calibration,
   singleFootWarning,
+  timingQuality,
   liveEvents,
   liveKpis,
   sensorDiagnostics,
@@ -110,6 +113,7 @@ export function LiveMonitorView({
               訓練情境標籤
             </label>
             <select
+              disabled={isRecording}
               value={drillContext}
               onChange={(e) => onChangeDrill(e.target.value as DrillContext)}
               className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-emerald-500 focus:outline-none"
@@ -132,6 +136,7 @@ export function LiveMonitorView({
                 <button
                   key={h}
                   type="button"
+                  disabled={isRecording}
                   onClick={() => onChangeHandedness(h)}
                   className={`rounded-lg py-1.5 text-xs font-medium transition ${
                     handedness === h
@@ -151,6 +156,7 @@ export function LiveMonitorView({
               無硬體模擬器劇本
             </label>
             <select
+              aria-label="無硬體模擬器劇本"
               value={scenario}
               onChange={(e) => setScenario(e.target.value as SimulationScenario)}
               className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
@@ -203,7 +209,7 @@ export function LiveMonitorView({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={connectionSource === "none" || isCalibrating}
+              disabled={connectionSource === "none" || isCalibrating || isRecording}
               onClick={onStartCalibration}
               data-testid="calibrate-btn"
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3.5 py-2 text-xs font-medium text-slate-100 transition hover:border-emerald-500/50 disabled:cursor-not-allowed disabled:opacity-45"
@@ -264,6 +270,12 @@ export function LiveMonitorView({
           </p>
         )}
 
+        {scenario === "recognition_check" && connectionSource !== "usb" && (
+          <p className="mt-3 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs leading-5 text-sky-100">
+            {SIMULATION_SCENARIOS[scenario].desc}
+          </p>
+        )}
+
         {errorMessage && (
           <p className="mt-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
             {errorMessage}
@@ -281,6 +293,14 @@ export function LiveMonitorView({
               </span>
             </div>
           )}
+
+        {connectionSource === "usb" && (
+          <p data-testid="timing-status" role="status" className={`mt-3 text-xs ${timingQuality === "ok" ? "text-emerald-300" : "text-amber-200"}`}>
+            {timingQuality === "ok" ? "雙腳封包時間檢查通過，已啟用落地時差評分。"
+              : timingQuality === "suspect" ? "兩腳時間可能偏移，暫停時差評分與不同步提示。請確認接收器同步與訊號品質。"
+              : "等待雙腳時間資料，暫停時差評分。舊版接收器仍可計步，更新韌體後可檢查時間品質。"}
+          </p>
+        )}
 
         {isCalibrating && (
           <div className="mt-3">
@@ -384,13 +404,13 @@ export function LiveMonitorView({
           </div>
         </div>
         <div className="panel-card rounded-2xl p-4">
-          <div className="text-xs text-slate-400">最新啟動同步 Δt</div>
+          <div className="text-xs text-slate-400">最新雙腳落地時差 Δt</div>
           <div
             className={`mt-1 text-2xl font-bold tabular-nums ${
-              liveKpis.lastDeltaTMs > 38 ? "text-amber-300" : "text-emerald-300"
+              (liveKpis.lastDeltaTMs ?? 0) > 38 ? "text-amber-300" : "text-emerald-300"
             }`}
           >
-            {liveKpis.lastDeltaTMs > 0 ? liveKpis.lastDeltaTMs.toFixed(0) : "--"}{" "}
+            {liveKpis.steps ? liveKpis.lastDeltaTMs?.toFixed(0) ?? "—" : "—"}{" "}
             <span className="text-xs font-normal text-slate-400">ms</span>
           </div>
         </div>
@@ -498,7 +518,7 @@ export function LiveMonitorView({
               .slice(-12)
               .reverse()
               .map((ev) => {
-                const meta = FOOTWORK_LABELS[ev.footworkClass];
+                const meta = ev.footworkClass && FOOTWORK_LABELS[ev.footworkClass];
                 const hasRisk = ev.flags.length > 0;
                 return (
                   <div
@@ -513,18 +533,19 @@ export function LiveMonitorView({
                       <div className="flex items-center gap-2">
                         <span
                           className="h-2.5 w-2.5 rounded-full"
-                          style={{ backgroundColor: meta.color }}
+                          style={{ backgroundColor: meta?.color ?? "#94A3B8" }}
                         />
                         <span className="text-sm font-semibold text-white">
-                          #{ev.index} {meta.zh}
+                          #{ev.index} {meta?.zh ?? (ev.unclassifiedReason === "uncertain" ? "步伐未確定" : "雙腳資料不足")}
                         </span>
                       </div>
                       <span className="text-[11px] text-slate-400 tabular-nums">
-                        {Math.round(ev.confidence * 100)}%
+                        {meta && `${Math.round(ev.confidence * 100)}%`}
                       </span>
                     </div>
                     <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-300 tabular-nums">
-                      <span>Δt {ev.splitStepDeltaMs}ms</span>
+                      {ev.splitStepDeltaMs != null ? <span>Δt {ev.splitStepDeltaMs}ms</span> :
+                        ev.bilateralAvailable && <span>時差無法評估</span>}
                       <span>峰值 {ev.brakingPeakG}g</span>
                       <span>翻轉 {ev.ankleRollPeakDeg}°</span>
                     </div>
@@ -539,10 +560,12 @@ export function LiveMonitorView({
                             {ANOMALY_LABELS[f].zh}
                           </span>
                         ))
+                      ) : !meta ? (
+                        <span>保留落地紀錄，略過分類與評分</span>
                       ) : (
                         <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
                           <CheckCircle2 className="h-3 w-3" />
-                          落地穩定
+                          未觸發異常提示
                         </span>
                       )}
                     </div>

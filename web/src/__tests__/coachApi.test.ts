@@ -9,7 +9,8 @@ import {
 } from "@/lib/biomechanics/mlClassifier";
 import { computeSessionSummary } from "@/lib/biomechanics/sessionMetrics";
 import { generateSimulatedSession } from "@/lib/biomechanics/simulator";
-import { FEATURE_NAMES, FOOTWORK_CLASSES } from "@/types/badminton";
+import { exportLabeledDatasetJson } from "@/lib/storage/indexedDb";
+import { FEATURE_NAMES, FEATURE_VERSION, FOOTWORK_CLASSES, type LabeledSample } from "@/types/badminton";
 
 const mockInteractionsCreate = vi.fn();
 
@@ -147,19 +148,31 @@ describe("POST /api/coach & Python->TS ML cross-language parity", () => {
     const modelPath = path.join(tmpDir, "custom_model.json");
 
     try {
-      const samples: Array<{ label: string; features: number[] }> = [];
+      const samples: LabeledSample[] = [];
       for (let c = 0; c < FOOTWORK_CLASSES.length; c++) {
         for (let i = 0; i < 8; i++) {
           const features = new Array<number>(FEATURE_NAMES.length).fill(0);
           features[c] = 10 + (i % 3) * 0.2;
           features[13] = c === 0 ? 15 : 110;
-          samples.push({ label: FOOTWORK_CLASSES[c], features });
+          samples.push({
+            id: `test_${c}_${i}`,
+            label: FOOTWORK_CLASSES[c],
+            features,
+            featureVersion: FEATURE_VERSION,
+            participantId: `P${i}`,
+            sessionId: `session_${i}_${c}`,
+            source: "simulator",
+            tMs: 10 * i,
+            recordedAt: "2026-01-01T00:00:00Z",
+            summaryText: "",
+          });
         }
       }
-      fs.writeFileSync(
-        datasetPath,
-        JSON.stringify({ schemaVersion: 1, featureNames: FEATURE_NAMES, samples })
-      );
+      const exported = exportLabeledDatasetJson(samples);
+      expect(JSON.parse(exported).samples[0]).toMatchObject({
+        featureVersion: FEATURE_VERSION, source: "simulator", tMs: 0, participantId: "P0", sessionId: "session_0_0",
+      });
+      fs.writeFileSync(datasetPath, exported);
 
       const scriptPath = path.resolve(process.cwd(), "..", "ml", "train_classifier.py");
       execFileSync("python", [
@@ -179,6 +192,9 @@ describe("POST /api/coach & Python->TS ML cross-language parity", () => {
       expect(validated.ok).toBe(true);
       if (!validated.ok) return;
 
+      expect(validated.model.featureVersion).toBe(FEATURE_VERSION);
+      expect(validated.model.metrics.cvStrategy).toBe("grouped");
+      expect(validated.model.metrics.simulationSamples).toBe(40);
       expect(validated.model.metrics.cvAccuracy).toBeGreaterThanOrEqual(0.8);
 
       const testLunge = new Array<number>(FEATURE_NAMES.length).fill(0);
